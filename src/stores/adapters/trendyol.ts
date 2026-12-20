@@ -1,0 +1,521 @@
+import type { CartItem } from '../../types/cart';
+import { colors } from '../../theme/colors';
+import type { StoreAdapter } from '../types';
+import { buildHideAppPromoScript, wrapInjectedScript } from './scriptHelpers';
+
+function safeHostname(url: string): string {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+export const trendyolAdapter: StoreAdapter = {
+  meta: {
+    id: 'trendyol',
+    displayName: 'Trendyol',
+    shortName: 'TY',
+    brandColor: colors.trendyol,
+    brandBg: colors.trendyolSoft,
+    homeUrl: 'https://www.trendyol.com',
+    cartUrl: 'https://www.trendyol.com/sepetim',
+    appDeepLinkUrl: 'https://www.trendyol.com/sepetim',
+    appSchemeUrl: 'ty://sepet',
+  },
+
+  isCartPageUrl(url: string): boolean {
+    const host = safeHostname(url);
+    if (!host.includes('trendyol.com')) return false;
+    return /\/sepet(?:im)?(?:[/?#]|$)/i.test(url);
+  },
+
+  isProductPageUrl(url: string): boolean {
+    const host = safeHostname(url);
+    if (!host.includes('trendyol.com')) return false;
+    return /-p-\d+/i.test(url);
+  },
+
+  isLoginOrAuthUrl(url: string): boolean {
+    return /\/(?:giris|login|uye-ol|hesabim\/giris)/i.test(url);
+  },
+
+  buildCheckAuthScript(): string {
+    return wrapInjectedScript(
+      'check_auth',
+      `
+      var url = window.location.href;
+      if (__isChallengePage()) {
+        __post({ type: 'auth_status', loggedIn: false, url: url, challengeDetected: true });
+        return;
+      }
+      var lowerUrl = url.toLowerCase();
+      var onAuthPage = /\\/(giris|login|uye-ol)/.test(lowerUrl);
+      var pwdInputs = Array.from(document.querySelectorAll('input[type="password"]'));
+      var hasVisiblePasswordInput = pwdInputs.some(function (el) { return __isVisible(el); });
+      if (onAuthPage || hasVisiblePasswordInput) {
+        __post({ type: 'auth_status', loggedIn: false, url: url });
+        return;
+      }
+
+      var onCartPage = /\\/sepet/.test(lowerUrl);
+      if (onCartPage) {
+        var bodyNorm = __norm((document.body && document.body.innerText) || '');
+        var cartHydrated =
+          document.querySelectorAll('a[href*="-p-"], .product-details-container, [class*="pb-basket-item"]').length > 0 ||
+          bodyNorm.indexOf('sepetinde ürün bulunmamaktadır') >= 0 ||
+          bodyNorm.indexOf('sepetinizde ürün bulunmamaktadır') >= 0 ||
+          bodyNorm.indexOf('sepetin boş') >= 0 ||
+          bodyNorm.indexOf('alışverişe başla') >= 0;
+        if (!cartHydrated) {
+          return; // Still hydrating Trendyol's spinner; watchdog will retry cleanly
+        }
+      }
+      var headerText = __norm((document.querySelector('header, nav') && document.querySelector('header, nav').innerText) || '');
+      var hasLoginPrompt = /giriş yap/.test(headerText) && !/hesabım/.test(headerText);
+      var loggedIn = onCartPage || !hasLoginPrompt || headerText.indexOf('hesabım') >= 0 || headerText.indexOf('çıkış') >= 0;
+      __post({ type: 'auth_status', loggedIn: loggedIn, url: url });
+      `
+    );
+  },
+
+  buildReadCartScript(): string {
+    return wrapInjectedScript(
+      'read_cart',
+      `
+      var url = window.location.href;
+      if (__isChallengePage()) {
+        __post({ type: 'error', action: 'read_cart', message: 'Doğrulama ekranı algılandı. Lütfen önce doğrulamayı tamamlayın.' });
+        return;
+      }
+      var items = [];
+      var seen = {};
+
+      // Find the smallest ancestor around a product link that also contains its price/image/quantity
+      function findCartRow(linkEl) {
+        var node = linkEl.parentElement;
+        var depth = 0;
+        while (node && node !== document.body && depth < 10) {
+          var hasPrice = !!node.querySelector('[class*="basket-product-price"], [class*="pb-basket-item-price"], [class*="price-text"]');
+          var hasImg = !!node.querySelector('img.product-img, img');
+          var linkCount = node.querySelectorAll('a[href*="-p-"]').length;
+          if (hasPrice && hasImg && linkCount <= 2) return node;
+          node = node.parentElement;
+          depth++;
+        }
+        return linkEl.closest('[class*="pb-basket-item"], [class*="basket-item"], [data-testid*="basket-item"], section, article, li') || linkEl.parentElement;
+      }
+
+      var containers = Array.from(document.querySelectorAll('[class*="pb-basket-item"], [data-testid*="basket-item"]'));
+      if (containers.length === 0) {
+        // Mobile Trendyol (/sepetim) uses a.product-details-name[href*="-p-"]
+        var links = Array.from(document.querySelectorAll('a.product-details-name[href*="-p-"], a[href*="-p-"]'));
+        links.forEach(function (a) {
+          var row = findCartRow(a);
+          if (row && containers.indexOf(row) < 0) containers.push(row);
+        });
+      }
+
+      containers.forEach(function (row) {
+        var linkEl = row.querySelector('a.product-details-name[href*="-p-"], a[href*="-p-"]');
+        if (!linkEl) return;
+        var href = __absUrl(linkEl.getAttribute('href'));
+        var idMatch = href.match(/-p-(\\d+)/i);
+        var productId = idMatch ? idMatch[1] : null;
+        var merchantMatch = href.match(/[?&]merchantId=(\\d+)/i);
+        var merchantId = merchantMatch ? merchantMatch[1] : null;
+
+        var brandEl = row.querySelector('.product-brand-name, [class*="brand-name"]');
+        var nameEl = row.querySelector('.product-name, [class*="product-name"]');
+        var title = '';
+        if (brandEl && nameEl) {
+          title = ((brandEl.innerText || '') + ' ' + (nameEl.innerText || '')).replace(/\\s+/g, ' ').trim();
+        } else {
+          var titleEl = row.querySelector('[class*="pb-item"], a.product-details-name, [class*="title"], p[title]') || linkEl;
+          title = ((titleEl.getAttribute && titleEl.getAttribute('title')) || (titleEl.innerText || '')).replace(/\\s+/g, ' ').trim();
+        }
+
+        var imgEl = row.querySelector('img.product-img, img');
+        if ((!title || title.length < 2) && imgEl && imgEl.alt) {
+          title = imgEl.alt.replace(/\\s+/g, ' ').trim();
+        }
+        if (!title || title.length < 2) return;
+
+        var imageUrl = imgEl ? __extractImageUrl(imgEl.currentSrc || imgEl.getAttribute('src') || imgEl.getAttribute('data-src')) : null;
+
+        var priceEl =
+          row.querySelector('.basket-product-price-text') ||
+          row.querySelector('.pb-basket-item-price') ||
+          row.querySelector('[class*="pb-basket-item-price"], [class*="basket-product-price"], [class*="discounted"], [class*="price"]');
+        var priceText = priceEl ? (priceEl.innerText || '').replace(/\\s+/g, ' ').trim() : null;
+        if (priceText) {
+          var tlMatch = priceText.match(/\\d[\\d.,]*\\s*(?:TL|₺)/i);
+          if (tlMatch) priceText = tlMatch[0].trim();
+          else if (!/\\d/.test(priceText)) priceText = null;
+        }
+        var priceValue = __parsePrice(priceText);
+
+        var qty = 1;
+        var qtyBtn = row.querySelector('button.compact-mweb-quantity-picker, [data-testid="quantity-selector"] button, [aria-label*="Ürün adedi"]');
+        var qtyInput = row.querySelector('input[type="number"], input[class*="counter-content"], input[aria-label*="Adet"]');
+        if (qtyInput && qtyInput.value) {
+          var parsedInputQty = parseInt(qtyInput.value, 10);
+          if (isFinite(parsedInputQty) && parsedInputQty > 0) qty = parsedInputQty;
+        } else if (qtyBtn && qtyBtn.innerText) {
+          var qtyMatch = qtyBtn.innerText.match(/(\\d+)/);
+          if (qtyMatch) {
+            var parsedBtnQty = parseInt(qtyMatch[1], 10);
+            if (isFinite(parsedBtnQty) && parsedBtnQty > 0) qty = parsedBtnQty;
+          }
+        }
+
+        var variantEl = row.querySelector('[class*="size"], [class*="variant"], [class*="option"]');
+        var variantLabel = variantEl ? (variantEl.innerText || '').replace(/\\s+/g, ' ').trim() : null;
+        if (variantLabel && variantLabel.length > 40) variantLabel = null;
+
+        var key = (productId || href) + '|' + (variantLabel || '');
+        if (seen[key]) return;
+        seen[key] = true;
+
+        items.push({
+          productUrl: href,
+          productId: productId,
+          merchantId: merchantId,
+          variantLabel: variantLabel,
+          title: title,
+          imageUrl: imageUrl,
+          priceText: priceText,
+          priceValue: priceValue,
+          quantity: qty
+        });
+      });
+
+      __post({ type: 'cart_items', items: items, url: url });
+      `
+    );
+  },
+
+  buildReadProductScript(): string {
+    return wrapInjectedScript(
+      'read_product',
+      `
+      var url = window.location.href;
+      if (__isChallengePage()) {
+        __post({ type: 'error', action: 'read_product', message: 'Doğrulama ekranı algılandı. Lütfen önce doğrulamayı tamamlayın.' });
+        return;
+      }
+      var idMatch = url.match(/-p-(\\d+)/i);
+      var productId = idMatch ? idMatch[1] : null;
+      var merchantMatch = url.match(/[?&]merchantId=(\\d+)/i);
+      var merchantId = merchantMatch ? merchantMatch[1] : null;
+
+      var title = null;
+      var imageUrl = null;
+      var priceValue = null;
+      var priceText = null;
+
+      var scripts = Array.from(document.querySelectorAll('script[type="application/ld+json"]'));
+      scripts.forEach(function (s) {
+        if (title && priceValue && imageUrl) return;
+        try {
+          var data = JSON.parse(s.textContent || '');
+          var nodes = Array.isArray(data) ? data : (data && data['@graph'] ? data['@graph'] : [data]);
+          nodes.forEach(function (n) {
+            if (!n || n['@type'] !== 'Product') return;
+            if (!title && typeof n.name === 'string') title = n.name.trim();
+            if (!imageUrl && n.image) imageUrl = __extractImageUrl(n.image);
+            if (!priceValue && n.offers) {
+              var offer = Array.isArray(n.offers) ? n.offers[0] : n.offers;
+              var raw = offer && (offer.price || offer.lowPrice);
+              if (raw) {
+                priceValue = typeof raw === 'number' ? raw : __parsePrice(String(raw));
+              }
+            }
+          });
+        } catch (_) {}
+      });
+
+      if (!title) {
+        var h1 = document.querySelector('h1.pr-new-br, h1[data-testid="product-title"], h1');
+        var ogTitle = document.querySelector('meta[property="og:title"]');
+        title = (h1 && h1.innerText && h1.innerText.trim()) || (ogTitle && ogTitle.content) || document.title;
+      }
+      if (title) {
+        title = title.replace(/\\s*[-|]\\s*Trendyol.*$/i, '').replace(/\\s+/g, ' ').trim();
+      }
+      if (!imageUrl) {
+        var ogImg = document.querySelector('meta[property="og:image"]');
+        imageUrl = (ogImg && ogImg.content) || null;
+      }
+      if (!priceValue) {
+        var priceEl = document.querySelector('[data-testid="price-current-price"], .prc-dsc, [class*="price-current"]');
+        priceText = priceEl ? (priceEl.innerText || '').trim() : null;
+        priceValue = __parsePrice(priceText);
+      } else {
+        priceText = priceValue.toFixed(2).replace('.', ',') + ' TL';
+      }
+
+      var variantEl = document.querySelector('.sp-itm.selected, [class*="size-variant"][class*="selected"], [data-testid*="variant"][aria-pressed="true"]');
+      var variantLabel = variantEl ? (variantEl.innerText || '').replace(/\\s+/g, ' ').trim() : null;
+
+      __post({
+        type: 'product_info',
+        url: url,
+        item: title ? {
+          productUrl: url,
+          productId: productId,
+          merchantId: merchantId,
+          variantLabel: variantLabel,
+          title: title,
+          imageUrl: imageUrl,
+          priceText: priceText,
+          priceValue: priceValue,
+          quantity: 1
+        } : null
+      });
+      `
+    );
+  },
+
+  buildClearCartStepScript(): string {
+    return wrapInjectedScript(
+      'clear_cart_step',
+      `
+      if (__isChallengePage()) {
+        __post({ type: 'error', action: 'clear_cart_step', message: 'Doğrulama ekranı algılandı.' });
+        return;
+      }
+      if (!/\\/sepet/i.test(window.location.href)) {
+        __post({ type: 'clear_cart_step', remainingCount: 0, clickedRemove: false, done: true });
+        return;
+      }
+      var FORBIDDEN_CLICK = /giriş|giris|login|favori|favorite|beğen|begen|heart|onayla|checkout|üye ol|uye ol|hemen al|şifre/i;
+      function __isSafeRemoveTarget(el) {
+        if (!el || !__isVisible(el)) return false;
+        var txt = __norm(el.innerText || '');
+        var aria = __norm((el.getAttribute && el.getAttribute('aria-label')) || '');
+        var href = (el.getAttribute && el.getAttribute('href')) || '';
+        var cls = ((el.getAttribute && el.getAttribute('class')) || '').toString();
+        var combined = txt + ' ' + aria + ' ' + href + ' ' + cls;
+        if (FORBIDDEN_CLICK.test(combined)) return false;
+        return true;
+      }
+
+      // Scope strictly inside cart product rows so we NEVER click header/login/promo buttons
+      var cartRowRoots = Array.from(document.querySelectorAll('.product-details-container, [class*="pb-basket-item"], [class*="basket-item-wrapper"]'));
+      var removeSelectors = [
+        'button[aria-label*="Sil" i]',
+        'button[class*="trash" i]',
+        'button[class*="delete" i]',
+        'button[class*="remove" i]',
+        'button[data-testid*="delete" i]',
+        'button[data-testid*="remove" i]',
+        '[class*="trash-icon" i]',
+        '[class*="delete-icon" i]',
+        '[class*="remove-item" i]',
+        '.i-trash',
+        '[aria-label*="Sil" i]',
+        '[data-testid*="trash" i]'
+      ];
+      var removeButtons = [];
+      cartRowRoots.forEach(function (row) {
+        removeSelectors.forEach(function (sel) {
+          Array.from(row.querySelectorAll(sel)).forEach(function (el) {
+            var btn = el.closest('button, [role="button"]') || el;
+            if (__isSafeRemoveTarget(btn) && removeButtons.indexOf(btn) < 0) removeButtons.push(btn);
+          });
+        });
+      });
+
+      if (removeButtons.length === 0) {
+        // Mobile Trendyol (/sepetim) may render the trash icon as a clickable svg/i
+        // in the top-right corner of the product details card.
+        cartRowRoots.forEach(function (row) {
+          Array.from(row.querySelectorAll('button, [role="button"], i, svg')).forEach(function (el) {
+            var cls = (el.getAttribute && (el.getAttribute('class') || '')) || '';
+            var aria = __norm((el.getAttribute && el.getAttribute('aria-label')) || '');
+            var txt = __norm(el.innerText || '');
+            var rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+            var isTopRightIcon = rect && rect.left > window.innerWidth * 0.78 && rect.width <= 48 && rect.height <= 48 && (el.tagName.toLowerCase() === 'svg' || el.tagName.toLowerCase() === 'i' || el.tagName.toLowerCase() === 'button');
+            if (
+              txt === 'sil' ||
+              aria.indexOf('sil') >= 0 ||
+              /trash|delete|remove/i.test(cls) ||
+              isTopRightIcon
+            ) {
+              var targetEl = el.closest('button, [role="button"]') || el;
+              if (__isSafeRemoveTarget(targetEl) && removeButtons.indexOf(targetEl) < 0) {
+                removeButtons.push(targetEl);
+              }
+            }
+          });
+        });
+      }
+
+      if (removeButtons.length === 0) {
+        __post({
+          type: 'clear_cart_step',
+          remainingCount: 0,
+          clickedRemove: false,
+          done: true
+        });
+        return;
+      }
+
+      var target = removeButtons[0];
+      var beforeCount = removeButtons.length;
+      target.click();
+
+      setTimeout(function () {
+        // Confirm removal dialog ONLY on pure "sil" / "evet, sil" / "kaldır" / "ürünü sil"
+        // (NEVER click "Sil ve Favorilere Ekle" or login buttons!)
+        var modalButtons = Array.from(document.querySelectorAll('.ty-modal button, [role="dialog"] button, [class*="modal"] button'));
+        for (var i = 0; i < modalButtons.length; i++) {
+          var bt = __norm(modalButtons[i].innerText);
+          if (bt.indexOf('favori') >= 0 || FORBIDDEN_CLICK.test(bt)) continue;
+          if ((bt === 'sil' || bt === 'evet, sil' || bt === 'kaldır' || bt === 'ürünü sil' || bt === 'sil ve çıkar') && __isVisible(modalButtons[i])) {
+            modalButtons[i].click();
+            break;
+          }
+        }
+        setTimeout(function () {
+          var remaining = 0;
+          var updatedRows = Array.from(document.querySelectorAll('.product-details-container, [class*="pb-basket-item"], [class*="basket-item-wrapper"]'));
+          updatedRows.forEach(function (row) {
+            var hasLink = !!row.querySelector('a[href*="-p-"]');
+            if (hasLink && __isVisible(row)) remaining += 1;
+          });
+          __post({
+            type: 'clear_cart_step',
+            remainingCount: Math.max(0, remaining),
+            clickedRemove: true,
+            done: remaining === 0 && beforeCount <= 1
+          });
+        }, 700);
+      }, 450);
+      `
+    );
+  },
+
+  buildAddToCartScript(item: CartItem): string {
+    const variantTarget = JSON.stringify((item.variantLabel ?? '').trim());
+    return wrapInjectedScript(
+      'add_to_cart',
+      `
+      if (__isChallengePage()) {
+        __post({
+          type: 'add_to_cart_result',
+          success: false,
+          challengeDetected: true,
+          message: 'Güvenlik doğrulaması algılandı. Lütfen doğrulamayı tamamlayıp "Devam Et"e basın.'
+        });
+        return;
+      }
+
+      var desiredVariant = __norm(${variantTarget});
+      if (desiredVariant) {
+        var variantEls = Array.from(document.querySelectorAll('.sp-itm, [class*="size-variant"], [data-testid*="size-box"], button[class*="variant"]'));
+        for (var v = 0; v < variantEls.length; v++) {
+          var vText = __norm(variantEls[v].innerText);
+          var isSelected = /selected|active/.test(variantEls[v].className || '') || variantEls[v].getAttribute('aria-pressed') === 'true';
+          var isDisabled = variantEls[v].disabled || /so|disabled|out-of-stock/.test(variantEls[v].className || '');
+          if (vText && (vText === desiredVariant || desiredVariant.indexOf(vText) >= 0) && !isSelected && !isDisabled) {
+            variantEls[v].click();
+            break;
+          }
+        }
+      }
+
+      setTimeout(function () {
+        var btn =
+          document.querySelector('button.add-to-basket') ||
+          document.querySelector('[data-testid="add-to-cart-button"]') ||
+          document.querySelector('button[class*="add-to-basket"]');
+
+        if (!btn) {
+          var allButtons = Array.from(document.querySelectorAll('button, [role="button"]'));
+          for (var i = 0; i < allButtons.length; i++) {
+            var label = __norm(allButtons[i].innerText);
+            if (/favori|giriş|login|hemen al|hızlı al/.test(label)) continue;
+            if ((label === 'sepete ekle' || label.indexOf('sepete ekle') >= 0) && __isVisible(allButtons[i])) {
+              btn = allButtons[i];
+              break;
+            }
+          }
+        }
+
+        if (!btn) {
+          __post({
+            type: 'add_to_cart_result',
+            success: false,
+            message: '"Sepete Ekle" butonu bulunamadı. Ürün stokta olmayabilir.'
+          });
+          return;
+        }
+
+        if (btn.disabled) {
+          __post({
+            type: 'add_to_cart_result',
+            success: false,
+            needsVariantSelection: true,
+            message: 'Lütfen beden / seçenek belirleyip "Sepete Ekle"ye basın, ardından Devam Et deyin.'
+          });
+          return;
+        }
+
+        btn.click();
+
+        setTimeout(function () {
+          var bodyText = __norm((document.body && document.body.innerText) || '');
+          var hasVariantWarning =
+            !!document.querySelector('.size-warning, [class*="variant-warning"], [class*="select-size-error"]') ||
+            bodyText.indexOf('lütfen beden seç') >= 0 ||
+            bodyText.indexOf('beden seçiniz') >= 0 ||
+            bodyText.indexOf('seçenek belirleyin') >= 0;
+
+          if (hasVariantWarning) {
+            __post({
+              type: 'add_to_cart_result',
+              success: false,
+              needsVariantSelection: true,
+              message: 'Bu ürün için beden/seçenek seçmeniz gerekiyor. Sayfada seçip sepete ekledikten sonra Devam Et deyin.'
+            });
+            return;
+          }
+
+          if (/\\/(giris|login|uye-ol)/i.test(window.location.href)) {
+            __post({
+              type: 'auth_status',
+              loggedIn: false,
+              url: window.location.href
+            });
+            return;
+          }
+
+          __post({
+            type: 'add_to_cart_result',
+            success: true,
+            message: 'Sepete eklendi'
+          });
+        }, 900);
+      }, 350);
+      `
+    );
+  },
+
+  buildCleanUiScript(): string {
+    return buildHideAppPromoScript('trendyol', [
+      '[class*="app-banner"]',
+      '[class*="smart-banner"]',
+      '[class*="smartbanner"]',
+      '[class*="download-app"]',
+      '[class*="open-in-app"]',
+      '[id*="app-banner"]',
+      '[id*="smart-banner"]',
+      '[data-testid*="app-banner"]',
+      '[class*="mobile-app-popup"]',
+      '[class*="app-install"]',
+      '[class*="banner-app"]',
+    ]);
+  },
+};

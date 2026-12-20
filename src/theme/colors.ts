@@ -1,0 +1,33 @@
+export const colors = {
+  background: '#F6F7F9',
+  surface: '#FFFFFF',
+  surfaceMuted: '#EEF1F5',
+  border: '#E2E6EC',
+  text: '#121826',
+  textSecondary: '#5B6472',
+  textMuted: '#8B95A5',
+  primary: '#1E293B',
+  primaryText: '#FFFFFF',
+  accent: '#F27A1A',
+  accentSoft: '#FFF3EB',
+  success: '#15803D',
+  successSoft: '#DCFCE7',
+  warning: '#B45309',
+  warningSoft: '#FEF3C7',
+  danger: '#B91C1C',
+  dangerSoft: '#FEE2E2',
+  info: '#1D4ED8',
+  infoSoft: '#DBEAFE',
+  trendyol: '#F27A1A',
+  trendyolSoft: '#FFF3EB',
+  hepsiburada: '#FF6000',
+  hepsiburadaSoft: '#FFF1E8',
+} as const;
+
+export const radius = {
+  sm: 8,
+  md: 12,
+  lg: 16,
+  xl: 22,
+  pill: 999,
+} as const;

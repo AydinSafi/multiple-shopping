@@ -1,0 +1,110 @@
+import { describe, expect, it } from 'vitest';
+import { CartRepository } from '../storage/cartRepository';
+import { createMemoryStorage } from '../storage/storageDriver';
+
+function createRepo() {
+  return new CartRepository(createMemoryStorage());
+}
+
+describe('CartRepository', () => {
+  it('defaults syncMode to replace', async () => {
+    const repo = createRepo();
+    const settings = await repo.getSettings();
+    expect(settings.syncMode).toBe('replace');
+    expect(settings.autoOpenStoreApp).toBe(false);
+  });
+
+  it('creates carts and deduplicates identical products by incrementing quantity', async () => {
+    const repo = createRepo();
+    const cart = await repo.createCart({ name: 'Kışlık', store: 'trendyol' });
+
+    await repo.addItemToCart(cart.id, {
+      store: 'trendyol',
+      productUrl: 'https://www.trendyol.com/marka/kazak-p-111',
+      productId: '111',
+      variantLabel: 'M',
+      title: 'Kazak',
+      quantity: 1,
+    });
+
+    const updated = await repo.addItemToCart(cart.id, {
+      store: 'trendyol',
+      productUrl: 'https://www.trendyol.com/marka/kazak-p-111',
+      productId: '111',
+      variantLabel: 'M',
+      title: 'Kazak',
+      quantity: 2,
+    });
+
+    expect(updated?.items).toHaveLength(1);
+    expect(updated?.items[0].quantity).toBe(3);
+
+    // Different variant stays separate
+    const withDiffVariant = await repo.addItemToCart(cart.id, {
+      store: 'trendyol',
+      productUrl: 'https://www.trendyol.com/marka/kazak-p-111',
+      productId: '111',
+      variantLabel: 'L',
+      title: 'Kazak',
+      quantity: 1,
+    });
+    expect(withDiffVariant?.items).toHaveLength(2);
+  });
+
+  it('updates item quantity and removes when quantity <= 0', async () => {
+    const repo = createRepo();
+    const cart = await repo.createCart({
+      name: 'Ev',
+      store: 'hepsiburada',
+      items: [
+        {
+          store: 'hepsiburada',
+          productUrl: 'https://www.hepsiburada.com/supurge-p-HBCV1',
+          productId: 'HBCV1',
+          title: 'Süpürge',
+          quantity: 1,
+        },
+      ],
+    });
+    const itemId = cart.items[0].id;
+
+    const bumped = await repo.updateItemQuantity(cart.id, itemId, 4);
+    expect(bumped?.items[0].quantity).toBe(4);
+
+    const removed = await repo.updateItemQuantity(cart.id, itemId, 0);
+    expect(removed?.items).toHaveLength(0);
+  });
+
+  it('duplicates carts and supports JSON backup export/import round-trip', async () => {
+    const repoA = createRepo();
+    const cart = await repoA.createCart({
+      name: 'Hediye',
+      store: 'trendyol',
+      emoji: '🎁',
+      items: [
+        {
+          store: 'trendyol',
+          productUrl: 'https://www.trendyol.com/marka/kupa-p-999',
+          productId: '999',
+          title: 'Kupa',
+          priceValue: 149.9,
+          priceText: '149,90 TL',
+          quantity: 2,
+        },
+      ],
+    });
+
+    const copy = await repoA.duplicateCart(cart.id);
+    expect(copy?.name).toBe('Hediye (Kopya)');
+    expect(copy?.items).toHaveLength(1);
+    expect(copy?.items[0].id).not.toBe(cart.items[0].id);
+
+    const json = await repoA.exportBackupJson();
+
+    const repoB = createRepo();
+    const result = await repoB.importBackupJson(json);
+    expect(result.importedCount).toBe(2);
+    const loaded = await repoB.listCarts();
+    expect(loaded).toHaveLength(2);
+  });
+});

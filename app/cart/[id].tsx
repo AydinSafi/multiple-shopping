@@ -1,0 +1,607 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Alert,
+  FlatList,
+  Modal,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { Image } from 'expo-image';
+import { Stack, router, useLocalSearchParams } from 'expo-router';
+import * as Clipboard from 'expo-clipboard';
+import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AddLinkModal } from '@/components/AddLinkModal';
+import { StoreBadge } from '@/components/StoreBadge';
+import { useCarts } from '@/context/CartsContext';
+import { getStoreAdapter } from '@/stores/registry';
+import type { CartExportPayload, CartItem } from '@/types/cart';
+import { colors, radius } from '@/theme/colors';
+import {
+  formatCurrencyTRY,
+  getCartEstimatedTotal,
+  getCartTotalQuantity,
+} from '@/utils/format';
+
+export default function CartDetailScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const insets = useSafeAreaInsets();
+  const { carts, renameCart, duplicateCart, deleteCart, updateItemQuantity, removeItem } =
+    useCarts();
+
+  const cart = useMemo(() => carts.find((c) => c.id === id) ?? null, [carts, id]);
+
+  const [showAddLink, setShowAddLink] = useState(false);
+  const [showRename, setShowRename] = useState(false);
+  const [renameText, setRenameText] = useState('');
+
+  if (!cart) {
+    return (
+      <View style={styles.missing}>
+        <Text style={styles.missingTitle}>Sepet bulunamadı</Text>
+        <Pressable style={styles.backBtn} onPress={() => router.back()}>
+          <Text style={styles.backBtnText}>Geri Dön</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  const adapter = getStoreAdapter(cart.store);
+  const totalQty = getCartTotalQuantity(cart.items);
+  const { total, pricedItemCount } = getCartEstimatedTotal(cart.items);
+
+  const handleRenameOpen = () => {
+    setRenameText(cart.name);
+    setShowRename(true);
+  };
+
+  const handleRenameSave = async () => {
+    if (renameText.trim()) {
+      await renameCart(cart.id, renameText.trim());
+    }
+    setShowRename(false);
+  };
+
+  const handleExportSingleCart = async () => {
+    const payload: CartExportPayload = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      carts: [cart],
+    };
+    await Clipboard.setStringAsync(JSON.stringify(payload, null, 2));
+    Alert.alert(
+      'Sepet Kopyalandı',
+      `"${cart.name}" sepeti JSON olarak panoya kopyalandı. Ayarlar > Yedekten Geri Yükle ile istediğiniz zaman geri aktarabilirsiniz.`
+    );
+  };
+
+  const handleDuplicate = async () => {
+    const copy = await duplicateCart(cart.id);
+    if (copy) {
+      router.replace(`/cart/${copy.id}`);
+    }
+  };
+
+  const handleDeleteCart = () => {
+    Alert.alert('Sepeti Sil', `"${cart.name}" sepeti kalıcı olarak silinsin mi?`, [
+      { text: 'Vazgeç', style: 'cancel' },
+      {
+        text: 'Sil',
+        style: 'destructive',
+        onPress: async () => {
+          await deleteCart(cart.id);
+          router.back();
+        },
+      },
+    ]);
+  };
+
+  const handleStartSync = () => {
+    if (cart.items.length === 0) {
+      Alert.alert('Sepet Boş', 'Lütfen önce sepete en az bir ürün ekleyin.');
+      return;
+    }
+    router.push(`/sync/${cart.id}`);
+  };
+
+  const renderItem = ({ item }: { item: CartItem }) => (
+    <View style={styles.itemCard}>
+      {item.imageUrl ? (
+        <Image
+          source={{ uri: item.imageUrl }}
+          style={styles.itemImage}
+          cachePolicy="memory-disk"
+          contentFit="cover"
+          transition={150}
+        />
+      ) : (
+        <View style={[styles.itemImage, styles.itemImagePlaceholder]}>
+          <Ionicons name="bag-outline" size={22} color={colors.textMuted} />
+        </View>
+      )}
+      <View style={styles.itemBody}>
+        <Text style={styles.itemTitle} numberOfLines={2}>
+          {item.title}
+        </Text>
+        <View style={styles.itemMetaRow}>
+          {item.variantLabel ? (
+            <Text style={styles.variantPill}>{item.variantLabel}</Text>
+          ) : null}
+          {item.priceValue ? (
+            <Text style={styles.itemPrice}>{formatCurrencyTRY(item.priceValue)}</Text>
+          ) : item.priceText ? (
+            <Text style={styles.itemPrice}>{item.priceText}</Text>
+          ) : (
+            <Text style={styles.itemPriceMuted}>Fiyat aktarımda alınır</Text>
+          )}
+        </View>
+
+        <View style={styles.itemControls}>
+          <View style={styles.stepper}>
+            <Pressable
+              style={styles.stepBtn}
+              onPress={() => updateItemQuantity(cart.id, item.id, item.quantity - 1)}
+            >
+              <Ionicons
+                name={item.quantity <= 1 ? 'trash-outline' : 'remove'}
+                size={16}
+                color={item.quantity <= 1 ? colors.danger : colors.text}
+              />
+            </Pressable>
+            <Text style={styles.qtyText}>{item.quantity}</Text>
+            <Pressable
+              style={styles.stepBtn}
+              onPress={() => updateItemQuantity(cart.id, item.id, item.quantity + 1)}
+            >
+              <Ionicons name="add" size={16} color={colors.text} />
+            </Pressable>
+          </View>
+
+          <Pressable
+            style={styles.deleteBtn}
+            onPress={() => removeItem(cart.id, item.id)}
+            hitSlop={8}
+          >
+            <Ionicons name="trash-outline" size={18} color={colors.textMuted} />
+          </Pressable>
+        </View>
+      </View>
+    </View>
+  );
+
+  return (
+    <View style={styles.container}>
+      <Stack.Screen
+        options={{
+          title: `${cart.emoji ?? '🛒'} ${cart.name}`,
+          headerRight: () => (
+            <View style={styles.headerActions}>
+              <Pressable onPress={handleExportSingleCart} hitSlop={8}>
+                <Ionicons name="share-outline" size={20} color={colors.text} />
+              </Pressable>
+              <Pressable onPress={handleRenameOpen} hitSlop={8}>
+                <Ionicons name="create-outline" size={21} color={colors.text} />
+              </Pressable>
+              <Pressable onPress={handleDuplicate} hitSlop={8}>
+                <Ionicons name="copy-outline" size={20} color={colors.text} />
+              </Pressable>
+              <Pressable onPress={handleDeleteCart} hitSlop={8}>
+                <Ionicons name="trash-outline" size={20} color={colors.danger} />
+              </Pressable>
+            </View>
+          ),
+        }}
+      />
+
+      <FlatList
+        data={cart.items}
+        keyExtractor={(item) => item.id}
+        renderItem={renderItem}
+        contentContainerStyle={styles.listContent}
+        ListHeaderComponent={
+          <View style={styles.topSection}>
+            <View style={styles.metaBar}>
+              <StoreBadge store={cart.store} />
+              <Text style={styles.metaCount}>
+                {cart.items.length} çeşit • {totalQty} adet
+              </Text>
+            </View>
+
+            <View style={styles.addActions}>
+              <Pressable
+                style={[styles.addBtn, styles.addBtnPrimary]}
+                onPress={() => setShowAddLink(true)}
+              >
+                <Ionicons name="link-outline" size={17} color="#FFFFFF" />
+                <Text style={styles.addBtnPrimaryText}>Link ile Ürün Ekle</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.addBtn, styles.addBtnSecondary]}
+                onPress={() =>
+                  router.navigate({
+                    pathname: '/(tabs)/browser',
+                    params: { store: cart.store },
+                  })
+                }
+              >
+                <Ionicons name="globe-outline" size={17} color={colors.primary} />
+                <Text style={styles.addBtnSecondaryText}>Tarayıcıda Bul</Text>
+              </Pressable>
+            </View>
+          </View>
+        }
+        ListEmptyComponent={
+          <View style={styles.emptyBox}>
+            <Ionicons name="bag-add-outline" size={36} color={colors.textMuted} />
+            <Text style={styles.emptyTitle}>Bu sepette henüz ürün yok</Text>
+            <Text style={styles.emptySub}>
+              Ürün linkini yapıştırın veya tarayıcıda gezinirken beğendiğiniz ürünü kaydedin.
+            </Text>
+          </View>
+        }
+      />
+
+      <View
+        style={[
+          styles.stickyFooter,
+          { paddingBottom: Math.max(insets.bottom, 16) + 8 },
+        ]}
+      >
+        <View style={styles.footerInfo}>
+          <Text style={styles.footerLabel}>
+            {pricedItemCount > 0 ? 'Tahmini Toplam' : `${totalQty} adet ürün`}
+          </Text>
+          <Text style={styles.footerValue}>
+            {pricedItemCount > 0 ? formatCurrencyTRY(total) : 'Aktarıma hazır'}
+          </Text>
+        </View>
+        <Pressable
+          style={[
+            styles.syncBtn,
+            { backgroundColor: adapter.meta.brandColor },
+            cart.items.length === 0 && styles.syncBtnDisabled,
+          ]}
+          onPress={handleStartSync}
+        >
+          <Text style={styles.syncBtnText}>
+            Sepete Git ({adapter.meta.displayName}'da Aç)
+          </Text>
+          <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
+        </Pressable>
+      </View>
+
+      <AddLinkModal
+        visible={showAddLink}
+        lockedCartId={cart.id}
+        onClose={() => setShowAddLink(false)}
+      />
+
+      <Modal
+        visible={showRename}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowRename(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <Pressable style={styles.backdrop} onPress={() => setShowRename(false)} />
+          <View style={styles.renameCard}>
+            <Text style={styles.renameTitle}>Sepet Adını Düzenle</Text>
+            <TextInput
+              value={renameText}
+              onChangeText={setRenameText}
+              style={styles.renameInput}
+              autoFocus
+              returnKeyType="done"
+              onSubmitEditing={handleRenameSave}
+            />
+            <View style={styles.renameActions}>
+              <Pressable
+                style={[styles.renameBtn, styles.renameCancel]}
+                onPress={() => setShowRename(false)}
+              >
+                <Text style={styles.renameCancelText}>Vazgeç</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.renameBtn, styles.renameSave]}
+                onPress={handleRenameSave}
+              >
+                <Text style={styles.renameSaveText}>Kaydet</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  listContent: {
+    padding: 16,
+    paddingBottom: 110,
+    gap: 10,
+  },
+  topSection: {
+    gap: 12,
+    marginBottom: 4,
+  },
+  metaBar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  metaCount: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  addActions: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  addBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 11,
+    borderRadius: radius.md,
+  },
+  addBtnPrimary: {
+    backgroundColor: colors.primary,
+  },
+  addBtnPrimaryText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  addBtnSecondary: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  addBtnSecondaryText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  itemCard: {
+    flexDirection: 'row',
+    gap: 12,
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  itemImage: {
+    width: 72,
+    height: 72,
+    borderRadius: radius.sm,
+    backgroundColor: colors.surfaceMuted,
+  },
+  itemImagePlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  itemBody: {
+    flex: 1,
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  itemTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.text,
+    lineHeight: 19,
+  },
+  itemMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  variantPill: {
+    fontSize: 11,
+    color: colors.textSecondary,
+    backgroundColor: colors.surfaceMuted,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  itemPrice: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  itemPriceMuted: {
+    fontSize: 12,
+    color: colors.textMuted,
+  },
+  itemControls: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 2,
+  },
+  stepper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.background,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  stepBtn: {
+    width: 30,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  qtyText: {
+    minWidth: 24,
+    textAlign: 'center',
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  deleteBtn: {
+    padding: 4,
+  },
+  emptyBox: {
+    alignItems: 'center',
+    padding: 28,
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: 8,
+  },
+  emptyTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  emptySub: {
+    fontSize: 13,
+    color: colors.textSecondary,
+    textAlign: 'center',
+    lineHeight: 19,
+  },
+  stickyFooter: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: colors.surface,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 22,
+    gap: 10,
+  },
+  footerInfo: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'baseline',
+  },
+  footerLabel: {
+    fontSize: 13,
+    color: colors.textSecondary,
+  },
+  footerValue: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  syncBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: radius.md,
+  },
+  syncBtnDisabled: {
+    opacity: 0.45,
+  },
+  syncBtnText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  missing: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+    padding: 24,
+  },
+  missingTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  backBtn: {
+    backgroundColor: colors.primary,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+  },
+  backBtnText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  modalOverlay: {
+    flex: 1,
+    justifyContent: 'center',
+    padding: 24,
+  },
+  backdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(18, 24, 38, 0.45)',
+  },
+  renameCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    padding: 18,
+    gap: 12,
+  },
+  renameTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  renameInput: {
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 15,
+    color: colors.text,
+  },
+  renameActions: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  renameBtn: {
+    flex: 1,
+    paddingVertical: 11,
+    borderRadius: radius.md,
+    alignItems: 'center',
+  },
+  renameCancel: {
+    backgroundColor: colors.surfaceMuted,
+  },
+  renameCancelText: {
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  renameSave: {
+    backgroundColor: colors.primary,
+  },
+  renameSaveText: {
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+});

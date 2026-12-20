@@ -1,0 +1,869 @@
+import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { Stack, router, useLocalSearchParams } from 'expo-router';
+import * as Clipboard from 'expo-clipboard';
+import { WebView, type WebViewMessageEvent } from 'react-native-webview';
+import { Ionicons } from '@expo/vector-icons';
+import { useCarts } from '@/context/CartsContext';
+import { getStoreAdapter, openNativeStoreCart } from '@/stores/registry';
+import { MOBILE_BROWSER_USER_AGENT } from '@/stores/webviewConfig';
+import type { WebViewBridgeMessage } from '@/stores/types';
+import {
+  createInitialSyncState,
+  getSyncSummary,
+  syncReducer,
+  type SyncItemStatus,
+} from '@/sync/syncStateMachine';
+import { colors, radius } from '@/theme/colors';
+
+const STEPS = [
+  { key: 'auth', label: 'Giriş' },
+  { key: 'clear', label: 'Temizle' },
+  { key: 'add', label: 'Doldur' },
+  { key: 'done', label: 'Aç' },
+] as const;
+
+const MAX_LOG_ENTRIES = 60;
+
+function formatLogTime(): string {
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mm = String(now.getMinutes()).padStart(2, '0');
+  const ss = String(now.getSeconds()).padStart(2, '0');
+  return `${hh}:${mm}:${ss}`;
+}
+
+function getActiveStepIndex(phase: string): number {
+  switch (phase) {
+    case 'idle':
+    case 'checking_auth':
+    case 'awaiting_user_login':
+      return 0;
+    case 'clearing_cart':
+      return 1;
+    case 'adding_items':
+    case 'awaiting_user_action':
+      return 2;
+    case 'verifying_cart':
+    case 'completed':
+      return 3;
+    default:
+      return 0;
+  }
+}
+
+function getStatusIcon(status: SyncItemStatus): {
+  name: React.ComponentProps<typeof Ionicons>['name'];
+  color: string;
+} {
+  switch (status) {
+    case 'added':
+      return { name: 'checkmark-circle', color: colors.success };
+    case 'adding':
+      return { name: 'ellipse', color: colors.accent };
+    case 'skipped':
+      return { name: 'play-skip-forward-circle', color: colors.warning };
+    case 'failed':
+      return { name: 'close-circle', color: colors.danger };
+    default:
+      return { name: 'ellipse-outline', color: colors.textMuted };
+  }
+}
+
+export default function SyncCartScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { carts, settings, markCartSynced } = useCarts();
+
+  const cart = useMemo(() => carts.find((c) => c.id === id) ?? null, [carts, id]);
+  const [state, dispatch] = useReducer(syncReducer, undefined, createInitialSyncState);
+  const [showDetails, setShowDetails] = useState(false);
+  const [showLogs, setShowLogs] = useState(false);
+  const [copiedLogs, setCopiedLogs] = useState(false);
+  const [syncLogs, setSyncLogs] = useState<string[]>([]);
+  const [currentUrl, setCurrentUrl] = useState('');
+  const [openingApp, setOpeningApp] = useState(false);
+
+  const appendLog = useCallback((message: string) => {
+    const line = `[${formatLogTime()}] ${message}`;
+    setSyncLogs((prev) => {
+      const next = [...prev, line];
+      return next.length > MAX_LOG_ENTRIES ? next.slice(next.length - MAX_LOG_ENTRIES) : next;
+    });
+  }, []);
+
+  const webViewRef = useRef<WebView<object>>(null);
+  const currentUrlRef = useRef<string>('');
+  const startedRef = useRef(false);
+  const syncedMarkedRef = useRef(false);
+  const lastExecutedSeqRef = useRef<number>(-1);
+  const lastNavigatedSeqRef = useRef<number>(-1);
+
+  const adapter = cart ? getStoreAdapter(cart.store) : null;
+  const initialSource = useMemo(
+    () => (adapter ? { uri: adapter.meta.cartUrl } : undefined),
+    [adapter?.meta.cartUrl]
+  );
+
+  useEffect(() => {
+    if (!cart || startedRef.current) return;
+    startedRef.current = true;
+    appendLog(`START store=${cart.store} mode=${settings.syncMode} items=${cart.items.length}`);
+    dispatch({
+      type: 'START_SYNC',
+      items: cart.items,
+      mode: settings.syncMode,
+    });
+  }, [cart, settings.syncMode, appendLog]);
+
+  useEffect(() => {
+    if (state.actionSeq === 0 && state.phase === 'idle') return;
+    appendLog(
+      `PHASE=${state.phase} seq=${state.actionSeq} idx=${state.currentItemIndex}/${state.items.length}`
+    );
+  }, [state.phase, state.actionSeq, state.currentItemIndex, state.items.length, appendLog]);
+
+  const navigateWebView = (url: string) => {
+    webViewRef.current?.injectJavaScript(`window.location.href = ${JSON.stringify(url)}; true;`);
+  };
+
+  // Drive navigation transitions when actionSeq changes
+  useEffect(() => {
+    if (!adapter || state.actionSeq === 0) return;
+    if (lastNavigatedSeqRef.current === state.actionSeq) return;
+
+    if (state.phase === 'clearing_cart') {
+      lastNavigatedSeqRef.current = state.actionSeq;
+      if (adapter.isCartPageUrl(currentUrl)) {
+        lastExecutedSeqRef.current = state.actionSeq;
+        const timer = setTimeout(() => {
+          webViewRef.current?.injectJavaScript(adapter.buildClearCartStepScript());
+        }, 550);
+        return () => clearTimeout(timer);
+      }
+      navigateWebView(adapter.meta.cartUrl);
+    } else if (state.phase === 'adding_items') {
+      const currentItem = state.items[state.currentItemIndex];
+      if (!currentItem) return;
+      lastNavigatedSeqRef.current = state.actionSeq;
+
+      const sameProductLoaded =
+        state.currentQuantityProgress > 0 ||
+        (currentItem.productId && currentUrl.includes(currentItem.productId));
+
+      if (sameProductLoaded) {
+        lastExecutedSeqRef.current = state.actionSeq;
+        const timer = setTimeout(() => {
+          webViewRef.current?.injectJavaScript(adapter.buildAddToCartScript(currentItem));
+        }, 650);
+        return () => clearTimeout(timer);
+      }
+      navigateWebView(currentItem.productUrl);
+    } else if (state.phase === 'verifying_cart') {
+      lastNavigatedSeqRef.current = state.actionSeq;
+      if (adapter.isCartPageUrl(currentUrl)) {
+        dispatch({ type: 'VERIFICATION_LOADED' });
+      } else {
+        navigateWebView(adapter.meta.cartUrl);
+      }
+    } else if (state.phase === 'checking_auth' && state.actionSeq > 1 && currentUrl) {
+      // Triggered on USER_RESUMED from login pause
+      lastNavigatedSeqRef.current = state.actionSeq;
+      lastExecutedSeqRef.current = state.actionSeq;
+      const timer = setTimeout(() => {
+        webViewRef.current?.injectJavaScript(adapter.buildCheckAuthScript());
+      }, 400);
+      return () => clearTimeout(timer);
+    }
+  }, [adapter, state.phase, state.actionSeq, state.currentItemIndex, state.currentQuantityProgress, currentUrl]);
+
+  const handleOpenStoreApp = async () => {
+    if (!cart || openingApp) return;
+    setOpeningApp(true);
+    try {
+      const result = await openNativeStoreCart(cart.store);
+      if (!result.opened) {
+        Alert.alert(
+          'Uygulama Açılamadı',
+          `${adapter?.meta.displayName} uygulaması bu cihazda açılamadı. Yukarıdaki tarayıcıdan devam edebilirsiniz.`
+        );
+      }
+    } finally {
+      setOpeningApp(false);
+    }
+  };
+
+  useEffect(() => {
+    if (state.phase !== 'completed' || !cart || syncedMarkedRef.current) return;
+    syncedMarkedRef.current = true;
+    markCartSynced(cart.id);
+    if (settings.autoOpenStoreApp) {
+      const timer = setTimeout(() => {
+        handleOpenStoreApp();
+      }, 700);
+      return () => clearTimeout(timer);
+    }
+  }, [state.phase, cart, markCartSynced, settings.autoOpenStoreApp]);
+
+  const runCurrentPhaseScript = (url: string) => {
+    if (!adapter) return;
+    if (
+      state.phase === 'awaiting_user_login' ||
+      state.phase === 'awaiting_user_action' ||
+      state.phase === 'completed' ||
+      state.phase === 'error'
+    ) {
+      return;
+    }
+
+    if (state.phase === 'checking_auth') {
+      webViewRef.current?.injectJavaScript(adapter.buildCheckAuthScript());
+      return;
+    }
+
+    if (!url || !/^https?:\/\//i.test(url)) return;
+
+    if (adapter.isLoginOrAuthUrl(url)) {
+      dispatch({
+        type: 'AUTH_RESULT',
+        loggedIn: false,
+        message: 'Mağaza giriş ekranına yönlendirdi. Lütfen giriş yapıp "Devam Et"e basın.',
+      });
+    } else if (state.phase === 'clearing_cart' && adapter.isCartPageUrl(url)) {
+      webViewRef.current?.injectJavaScript(adapter.buildClearCartStepScript());
+    } else if (state.phase === 'adding_items' && !adapter.isCartPageUrl(url)) {
+      const currentItem = state.items[state.currentItemIndex];
+      if (!currentItem) return;
+      webViewRef.current?.injectJavaScript(adapter.buildAddToCartScript(currentItem));
+    } else if (state.phase === 'verifying_cart' && adapter.isCartPageUrl(url)) {
+      dispatch({ type: 'VERIFICATION_LOADED' });
+    }
+  };
+
+  // Watchdog retry in case Trendyol/Hepsiburada recommendation skeletons delay onLoadEnd
+  useEffect(() => {
+    if (!adapter || state.actionSeq === 0) return;
+    if (
+      state.phase !== 'checking_auth' &&
+      state.phase !== 'clearing_cart' &&
+      state.phase !== 'adding_items' &&
+      state.phase !== 'verifying_cart'
+    ) {
+      return;
+    }
+
+    const delays = [3500, 7000, 10500, 14500];
+    const timers = delays.map((ms) =>
+      setTimeout(() => {
+        appendLog(`WATCHDOG ${ms}ms phase=${state.phase} url=${currentUrlRef.current || '-'}`);
+        runCurrentPhaseScript(currentUrlRef.current);
+      }, ms)
+    );
+
+    return () => {
+      timers.forEach((t) => clearTimeout(t));
+    };
+  }, [adapter, state.phase, state.actionSeq, appendLog]);
+
+  const handleLoadEnd = (loadedUrl: string) => {
+    currentUrlRef.current = loadedUrl;
+    setCurrentUrl(loadedUrl);
+    appendLog(`LOAD_END ${loadedUrl}`);
+    if (!adapter) return;
+    if (
+      state.phase === 'awaiting_user_login' ||
+      state.phase === 'awaiting_user_action' ||
+      state.phase === 'completed' ||
+      state.phase === 'error'
+    ) {
+      return;
+    }
+
+    if (lastExecutedSeqRef.current === state.actionSeq) return;
+    if (!loadedUrl || !/^https?:\/\//i.test(loadedUrl)) return;
+
+    if (state.phase === 'checking_auth') {
+      lastExecutedSeqRef.current = state.actionSeq;
+      setTimeout(() => runCurrentPhaseScript(loadedUrl), 650);
+    } else if (adapter.isLoginOrAuthUrl(loadedUrl)) {
+      lastExecutedSeqRef.current = state.actionSeq;
+      runCurrentPhaseScript(loadedUrl);
+    } else if (state.phase === 'clearing_cart' && adapter.isCartPageUrl(loadedUrl)) {
+      lastExecutedSeqRef.current = state.actionSeq;
+      setTimeout(() => runCurrentPhaseScript(loadedUrl), 850);
+    } else if (state.phase === 'adding_items' && !adapter.isCartPageUrl(loadedUrl)) {
+      const currentItem = state.items[state.currentItemIndex];
+      if (!currentItem) return;
+      lastExecutedSeqRef.current = state.actionSeq;
+      setTimeout(() => runCurrentPhaseScript(loadedUrl), 950);
+    } else if (state.phase === 'verifying_cart' && adapter.isCartPageUrl(loadedUrl)) {
+      lastExecutedSeqRef.current = state.actionSeq;
+      setTimeout(() => runCurrentPhaseScript(loadedUrl), 600);
+    }
+  };
+
+  const handleMessage = (event: WebViewMessageEvent) => {
+    let msg: WebViewBridgeMessage;
+    try {
+      msg = JSON.parse(event.nativeEvent.data) as WebViewBridgeMessage;
+    } catch {
+      return;
+    }
+
+    switch (msg.type) {
+      case 'auth_status':
+        appendLog(
+          `MSG auth_status loggedIn=${msg.loggedIn} challenge=${Boolean(msg.challengeDetected)}`
+        );
+        dispatch({
+          type: 'AUTH_RESULT',
+          loggedIn: msg.loggedIn,
+          challengeDetected: msg.challengeDetected,
+        });
+        break;
+      case 'clear_cart_step':
+        appendLog(
+          `MSG clear_cart_step rem=${msg.remainingCount} clicked=${msg.clickedRemove} done=${msg.done}`
+        );
+        dispatch({
+          type: 'CLEAR_STEP_RESULT',
+          remainingCount: msg.remainingCount,
+          clickedRemove: msg.clickedRemove,
+          done: msg.done,
+        });
+        break;
+      case 'add_to_cart_result':
+        appendLog(
+          `MSG add_to_cart ok=${msg.success} variant=${Boolean(msg.needsVariantSelection)} challenge=${Boolean(msg.challengeDetected)}${msg.message ? ` msg=${msg.message}` : ''}`
+        );
+        dispatch({
+          type: 'ADD_ITEM_RESULT',
+          success: msg.success,
+          needsVariantSelection: msg.needsVariantSelection,
+          challengeDetected: msg.challengeDetected,
+          message: msg.message,
+        });
+        break;
+      case 'error':
+        appendLog(`MSG error ${msg.message}`);
+        if (state.phase === 'adding_items') {
+          dispatch({
+            type: 'ADD_ITEM_RESULT',
+            success: false,
+            message: msg.message,
+          });
+        } else if (state.phase === 'clearing_cart') {
+          dispatch({
+            type: 'CLEAR_STEP_RESULT',
+            remainingCount: 0,
+            clickedRemove: false,
+            done: true,
+          });
+        } else {
+          dispatch({ type: 'SYNC_ERROR', message: msg.message });
+        }
+        break;
+    }
+  };
+
+  const handleCopyLogs = async () => {
+    const header = [
+      `Sepetlerim Sync Log (${Platform.OS})`,
+      `Store: ${cart?.store ?? '-'} | Mode: ${settings.syncMode} | Phase: ${state.phase}`,
+      `URL: ${currentUrlRef.current || '-'}`,
+      `Status: ${state.statusMessage}`,
+      '---',
+    ].join('\n');
+    const payload = `${header}\n${syncLogs.join('\n')}`;
+    await Clipboard.setStringAsync(payload);
+    setCopiedLogs(true);
+    setTimeout(() => setCopiedLogs(false), 1800);
+  };
+
+  if (!cart || !adapter) {
+    return (
+      <View style={styles.missing}>
+        <Text style={styles.missingTitle}>Aktarılacak sepet bulunamadı</Text>
+        <Pressable style={styles.primaryBtn} onPress={() => router.back()}>
+          <Text style={styles.primaryBtnText}>Geri Dön</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  const activeStep = getActiveStepIndex(state.phase);
+  const summary = getSyncSummary(state);
+  const isPaused =
+    state.phase === 'awaiting_user_login' || state.phase === 'awaiting_user_action';
+  const isWorking =
+    state.phase === 'checking_auth' ||
+    state.phase === 'clearing_cart' ||
+    state.phase === 'adding_items' ||
+    state.phase === 'verifying_cart';
+
+  return (
+    <View style={styles.container}>
+      <Stack.Screen
+        options={{
+          title: `${adapter.meta.displayName} Aktarımı`,
+        }}
+      />
+
+      {/* Stepper */}
+      <View style={styles.stepperCard}>
+        <View style={styles.stepperRow}>
+          {STEPS.map((step, index) => {
+            const done = state.phase === 'completed' || index < activeStep;
+            const current = index === activeStep && state.phase !== 'completed';
+            return (
+              <View key={step.key} style={styles.stepItem}>
+                <View
+                  style={[
+                    styles.stepDot,
+                    done && { backgroundColor: colors.success, borderColor: colors.success },
+                    current && {
+                      backgroundColor: adapter.meta.brandColor,
+                      borderColor: adapter.meta.brandColor,
+                    },
+                  ]}
+                >
+                  {done ? (
+                    <Ionicons name="checkmark" size={12} color="#FFFFFF" />
+                  ) : (
+                    <Text style={[styles.stepNum, current && { color: '#FFFFFF' }]}>
+                      {index + 1}
+                    </Text>
+                  )}
+                </View>
+                <Text
+                  style={[
+                    styles.stepLabel,
+                    (done || current) && { color: colors.text, fontWeight: '700' },
+                  ]}
+                >
+                  {step.label}
+                </Text>
+              </View>
+            );
+          })}
+        </View>
+
+        <View style={styles.statusRow}>
+          {isWorking ? (
+            <ActivityIndicator size="small" color={adapter.meta.brandColor} />
+          ) : state.phase === 'completed' ? (
+            <Ionicons name="checkmark-circle" size={18} color={colors.success} />
+          ) : (
+            <Ionicons name="alert-circle" size={18} color={colors.warning} />
+          )}
+          <Text style={styles.statusText} numberOfLines={2}>
+            {state.statusMessage}
+          </Text>
+          <Pressable onPress={() => setShowDetails((v) => !v)} hitSlop={8}>
+            <Text style={styles.toggleText}>{showDetails ? 'Gizle' : 'Detay'}</Text>
+          </Pressable>
+        </View>
+
+        {showDetails ? (
+          <View style={styles.detailsContainer}>
+            <ScrollView style={styles.detailsList}>
+              {state.items.map((item) => {
+                const status = state.itemStatuses[item.id] ?? 'pending';
+                const icon = getStatusIcon(status);
+                return (
+                  <View key={item.id} style={styles.detailRow}>
+                    <Ionicons name={icon.name} size={16} color={icon.color} />
+                    <Text style={styles.detailTitle} numberOfLines={1}>
+                      {item.quantity > 1 ? `${item.quantity}x ` : ''}
+                      {item.title}
+                    </Text>
+                  </View>
+                );
+              })}
+            </ScrollView>
+
+            <View style={styles.logBar}>
+              <Pressable style={styles.logChip} onPress={() => setShowLogs((v) => !v)}>
+                <Ionicons name="terminal-outline" size={13} color={colors.textSecondary} />
+                <Text style={styles.logChipText}>
+                  {showLogs ? 'Logu Gizle' : `Log (${syncLogs.length})`}
+                </Text>
+              </Pressable>
+              <Pressable style={styles.logChipPrimary} onPress={handleCopyLogs}>
+                <Ionicons
+                  name={copiedLogs ? 'checkmark' : 'copy-outline'}
+                  size={13}
+                  color={copiedLogs ? colors.success : colors.primary}
+                />
+                <Text
+                  style={[
+                    styles.logChipPrimaryText,
+                    copiedLogs && { color: colors.success },
+                  ]}
+                >
+                  {copiedLogs ? 'Kopyalandı' : 'Logu Kopyala'}
+                </Text>
+              </Pressable>
+            </View>
+
+            {showLogs ? (
+              <ScrollView style={styles.logBox}>
+                <Text style={styles.logText} selectable>
+                  {syncLogs.length > 0 ? syncLogs.join('\n') : 'Henüz log kaydı yok.'}
+                </Text>
+              </ScrollView>
+            ) : null}
+          </View>
+        ) : null}
+      </View>
+
+      {/* Pause / Action Banner */}
+      {isPaused ? (
+        <View style={styles.pauseBanner}>
+          <Text style={styles.pauseTitle}>
+            {state.phase === 'awaiting_user_login' ? 'Giriş Yapmanız Gerekiyor' : 'İşleminiz Bekleniyor'}
+          </Text>
+          <Text style={styles.pauseSub}>{state.statusMessage}</Text>
+          <View style={styles.pauseActions}>
+            {state.phase === 'awaiting_user_action' &&
+            state.resumeTargetPhase === 'adding_items' ? (
+              <Pressable
+                style={[styles.pauseBtn, styles.pauseBtnGhost]}
+                onPress={() => dispatch({ type: 'SKIP_CURRENT_ITEM' })}
+              >
+                <Text style={styles.pauseBtnGhostText}>Bu Ürünü Atla</Text>
+              </Pressable>
+            ) : null}
+            <Pressable
+              style={[styles.pauseBtn, { backgroundColor: adapter.meta.brandColor }]}
+              onPress={() => dispatch({ type: 'USER_RESUMED' })}
+            >
+              <Text style={styles.pauseBtnPrimaryText}>Devam Et</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
+
+      {/* Completed Summary Card */}
+      {state.phase === 'completed' ? (
+        <View style={styles.completedCard}>
+          <View style={styles.completedHeader}>
+            <Ionicons name="checkmark-circle" size={26} color={colors.success} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.completedTitle}>Sepetiniz Hazır!</Text>
+              <Text style={styles.completedSub}>
+                {summary.added} eklendi
+                {summary.skipped > 0 ? ` • ${summary.skipped} atlandı` : ''}
+                {summary.failed > 0 ? ` • ${summary.failed} eklenemedi` : ''}
+              </Text>
+            </View>
+          </View>
+          <Pressable
+            style={[styles.openAppBtn, { backgroundColor: adapter.meta.brandColor }]}
+            onPress={handleOpenStoreApp}
+            disabled={openingApp}
+          >
+            <Text style={styles.openAppBtnText}>
+              {adapter.meta.displayName} Uygulamasında Aç
+            </Text>
+            <Ionicons name="open-outline" size={18} color="#FFFFFF" />
+          </Pressable>
+        </View>
+      ) : null}
+
+      {state.phase === 'error' ? (
+        <View style={styles.errorBanner}>
+          <Text style={styles.errorText}>{state.errorMessage ?? 'Bir hata oluştu.'}</Text>
+          <Pressable
+            style={[styles.pauseBtn, styles.pauseBtnGhost]}
+            onPress={() => {
+              lastExecutedSeqRef.current = -1;
+              lastNavigatedSeqRef.current = -1;
+              dispatch({ type: 'START_SYNC', items: cart.items, mode: settings.syncMode });
+            }}
+          >
+            <Text style={styles.pauseBtnGhostText}>Tekrar Dene</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {/* Embedded Store WebView */}
+      <WebView<object>
+        ref={webViewRef}
+        source={initialSource}
+        style={styles.webview}
+        userAgent={MOBILE_BROWSER_USER_AGENT}
+        injectedJavaScript={adapter.buildCleanUiScript()}
+        javaScriptEnabled
+        domStorageEnabled
+        cacheEnabled
+        cacheMode="LOAD_DEFAULT"
+        mixedContentMode="compatibility"
+        sharedCookiesEnabled
+        thirdPartyCookiesEnabled
+        onMessage={handleMessage}
+        onNavigationStateChange={(nav) => {
+          if (nav.url) currentUrlRef.current = nav.url;
+        }}
+        onLoadEnd={(e) => {
+          webViewRef.current?.injectJavaScript(adapter.buildCleanUiScript());
+          handleLoadEnd(e.nativeEvent.url);
+        }}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  stepperCard: {
+    backgroundColor: colors.surface,
+    paddingHorizontal: 14,
+    paddingTop: 12,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    gap: 10,
+  },
+  stepperRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  stepItem: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 4,
+  },
+  stepDot: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: colors.border,
+    backgroundColor: colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepNum: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.textMuted,
+  },
+  stepLabel: {
+    fontSize: 11,
+    color: colors.textMuted,
+  },
+  statusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.background,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: radius.sm,
+  },
+  statusText: {
+    flex: 1,
+    fontSize: 12,
+    color: colors.text,
+    fontWeight: '600',
+  },
+  toggleText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  detailsContainer: {
+    borderTopWidth: 1,
+    borderTopColor: colors.surfaceMuted,
+    paddingTop: 6,
+    gap: 8,
+  },
+  detailsList: {
+    maxHeight: 110,
+  },
+  logBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  logChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  logChipText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  logChipPrimary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceMuted,
+  },
+  logChipPrimaryText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  logBox: {
+    maxHeight: 110,
+    backgroundColor: '#0F172A',
+    borderRadius: radius.sm,
+    padding: 8,
+  },
+  logText: {
+    fontSize: 10,
+    lineHeight: 14,
+    color: '#E2E8F0',
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+  },
+  detailRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 3,
+  },
+  detailTitle: {
+    flex: 1,
+    fontSize: 12,
+    color: colors.textSecondary,
+  },
+  pauseBanner: {
+    backgroundColor: colors.warningSoft,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#FDE68A',
+    gap: 6,
+  },
+  pauseTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.warning,
+  },
+  pauseSub: {
+    fontSize: 12,
+    color: colors.text,
+    lineHeight: 17,
+  },
+  pauseActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 4,
+  },
+  pauseBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+    alignItems: 'center',
+  },
+  pauseBtnPrimaryText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+    fontSize: 13,
+  },
+  pauseBtnGhost: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  pauseBtnGhostText: {
+    color: colors.primary,
+    fontWeight: '700',
+    fontSize: 13,
+  },
+  completedCard: {
+    backgroundColor: colors.successSoft,
+    padding: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#BBF7D0',
+    gap: 10,
+  },
+  completedHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  completedTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: colors.success,
+  },
+  completedSub: {
+    fontSize: 12,
+    color: colors.text,
+    marginTop: 2,
+  },
+  openAppBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 13,
+    borderRadius: radius.md,
+  },
+  openAppBtnText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  errorBanner: {
+    backgroundColor: colors.dangerSoft,
+    padding: 12,
+    gap: 8,
+  },
+  errorText: {
+    fontSize: 12,
+    color: colors.danger,
+    fontWeight: '600',
+  },
+  webview: {
+    flex: 1,
+  },
+  missing: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+    padding: 24,
+  },
+  missingTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  primaryBtn: {
+    backgroundColor: colors.primary,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+  },
+  primaryBtnText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+});

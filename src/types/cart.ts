@@ -1,0 +1,51 @@
+export type StoreId = 'trendyol' | 'hepsiburada';
+
+export type SyncReplaceMode = 'replace' | 'merge';
+
+export interface CartItem {
+  id: string;
+  store: StoreId;
+  productUrl: string;
+  productId: string | null;
+  merchantId?: string | null;
+  variantId?: string | null;
+  variantLabel?: string | null;
+  title: string;
+  imageUrl?: string | null;
+  priceText?: string | null;
+  priceValue?: number | null;
+  quantity: number;
+  addedAt: string;
+}
+
+export type NewCartItemInput = Omit<CartItem, 'id' | 'addedAt'>;
+
+export interface SavedCart {
+  id: string;
+  name: string;
+  store: StoreId;
+  emoji?: string;
+  notes?: string;
+  items: CartItem[];
+  createdAt: string;
+  updatedAt: string;
+  lastSyncedAt?: string;
+}
+
+export interface AppSettings {
+  syncMode: SyncReplaceMode;
+  autoOpenStoreApp: boolean;
+}
+
+export const DEFAULT_APP_SETTINGS: AppSettings = {
+  syncMode: 'replace',
+  autoOpenStoreApp: false,
+};
+
+export interface CartExportPayload {
+  version: 1;
+  exportedAt: string;
+  carts: SavedCart[];
+}
+
+export const CART_EMOJI_OPTIONS = ['🛒', '👕', '🏠', '💻', '🎁', '⚡', '💄', '📚'] as const;

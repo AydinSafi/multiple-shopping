@@ -25,7 +25,7 @@ Run lint and typecheck before declaring any task done.
 
 ## Navigation & Routing
 
-- Use **Expo Router** for all navigation. Routes live in `src/app/` — every file there is a screen, `_layout.tsx` files define navigators. Keep non-route code (components, hooks, utils) outside `src/app/`.
+- Use **Expo Router** for all navigation. Routes live in `app/` — every file there is a screen, `_layout.tsx` files define navigators. Keep non-route code (components, hooks, utils) outside `app/`.
 - Import `Link`, `router`, and `useLocalSearchParams` from `expo-router`.
 - Docs: https://docs.expo.dev/router/introduction.md
 
@@ -39,3 +39,20 @@ Docs: https://docs.expo.dev/eas/index.md
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
 - Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md
+
+## Product Vision & Architecture (Sepetlerim)
+
+- **Core Concept (Hybrid Mobile Multi-Cart Assistant):** Mobile-first (Android & iOS via Expo/React Native) multi-cart shopping assistant for Turkish e-commerce stores (currently **Trendyol** and **Hepsiburada**). Users keep browsing comfortably in the native Trendyol/Hepsiburada apps, capture products into multiple named carts via **OS Share Sheet (`Paylaş → Sepetlerim`)** or bulk-import their active store cart, switch/load any saved cart in one tap (replacing the store's active cart by default), and hand off directly to the native store app for checkout.
+- **Dual Capture + Persistent In-App WebView:** Do NOT force users to replace native retail apps with a mini-browser. Keep persistent-cookie Trendyol and Hepsiburada WebViews alive (hide/show via styles, never unmount on tab switch) specifically for **one-time login**, **bulk cart import**, **one-tap cart swap/sync**, and optional quick browsing.
+- **Server-Side Cart Sync:** Logged-in carts live server-side per account (shared between web and native store apps). Rely on the user's own authenticated WebView session rather than attempting cross-app cookie access or guest cookie swapping.
+- **Modular Store Adapters:** Keep all store-specific URLs, DOM selectors, and injected JS inside `src/stores/adapters/` implementing `StoreAdapter`. Every injected WebView script MUST wrap logic in an IIFE with `try/catch` and end with `true;`.
+- **Human Verification Safety:** Never attempt to solve or bypass CAPTCHAs, Cloudflare, or anti-bot challenges. Detect them and pause sync in `awaiting_user_action` so the user completes verification directly in the visible WebView.
+- **Local-First Persistence:** All cart reads/writes go through `CartRepository` (`src/storage/cartRepository.ts`) so future cloud sync and short-code cart sharing can be layered cleanly without rewriting UI screens.
+- **Mobile Performance & Anti-Lag:** Lazy-mount store WebViews only on first visit (never at cold start), never open WebViews during `Paylaş → Sepetlerim` share capture, cache all product images on disk via `expo-image` (`memory-disk`), memoize WebView `source` props, and never trigger heavy JS injection or state updates inside high-frequency events like `onLoadProgress`.
+
+## Local Environment & SDK 58 Gotchas
+
+- **Windows PowerShell:** ExecutionPolicy blocks `npm.ps1`/`npx.ps1`; use `.\node_modules\.bin\<tool>.cmd` (e.g. `.\node_modules\.bin\tsc.cmd`, `.\node_modules\.bin\vitest.cmd`, `.\node_modules\.bin\expo.cmd`) or `npm.cmd` directly to avoid `npx.cmd` overhead.
+- **Verification & Quota Discipline:** Run `.\node_modules\.bin\tsc.cmd --noEmit` and `.\node_modules\.bin\vitest.cmd run` before declaring changes done. Avoid repetitive Android emulator `adb tap` + `screencap` polling loops; prefer fast unit/DOM tests and copyable in-app diagnostic logs for live device testing.
+- **TypeScript 6 + `react-native-webview`:** Parameterize `WebView` as `WebView<object>` (both in `useRef<WebView<object>>` and `<WebView<object>>`) to avoid TS6 collapsing `<P = undefined>` to `never`.
+- **React Native 0.88 Styles:** Avoid `StyleSheet.absoluteFillObject` (removed from RN 0.88 types); use explicit `position: 'absolute', top: 0, right: 0, bottom: 0, left: 0` or `StyleSheet.absoluteFill`.

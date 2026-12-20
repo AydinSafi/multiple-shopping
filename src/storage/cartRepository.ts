@@ -1,0 +1,377 @@
+import {
+  DEFAULT_APP_SETTINGS,
+  type AppSettings,
+  type CartExportPayload,
+  type CartItem,
+  type NewCartItemInput,
+  type SavedCart,
+  type StoreId,
+} from '../types/cart';
+import { createId } from '../utils/id';
+import type { KeyValueStorage } from './storageDriver';
+
+const CARTS_STORAGE_KEY = 'multiple_shopping:carts:v1';
+const SETTINGS_STORAGE_KEY = 'multiple_shopping:settings:v1';
+
+function isValidStoreId(value: unknown): value is StoreId {
+  return value === 'trendyol' || value === 'hepsiburada';
+}
+
+function normalizeUrlKey(url: string): string {
+  try {
+    const parsed = new URL(url.trim());
+    parsed.hash = '';
+    const cleanPath = parsed.pathname.replace(/\/+$/, '');
+    return `${parsed.hostname.toLowerCase()}${cleanPath}`.replace(/^www\.|^m\./, '');
+  } catch {
+    return url.trim().toLowerCase();
+  }
+}
+
+function isSameProduct(a: CartItem, b: NewCartItemInput): boolean {
+  if (a.store !== b.store) return false;
+  const variantA = (a.variantLabel ?? '').trim().toLowerCase();
+  const variantB = (b.variantLabel ?? '').trim().toLowerCase();
+  if (variantA !== variantB) return false;
+
+  if (a.productId && b.productId) {
+    return a.productId === b.productId;
+  }
+  return normalizeUrlKey(a.productUrl) === normalizeUrlKey(b.productUrl);
+}
+
+function sortCarts(carts: SavedCart[]): SavedCart[] {
+  return [...carts].sort(
+    (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+  );
+}
+
+function mergeItems(existing: CartItem[], incoming: NewCartItemInput[], now: string): CartItem[] {
+  const result = existing.map((item) => ({ ...item }));
+  for (const input of incoming) {
+    const qty = Math.max(1, Math.floor(input.quantity || 1));
+    const matchIndex = result.findIndex((item) => isSameProduct(item, input));
+    if (matchIndex >= 0) {
+      const current = result[matchIndex];
+      result[matchIndex] = {
+        ...current,
+        quantity: current.quantity + qty,
+        priceText: input.priceText ?? current.priceText,
+        priceValue: input.priceValue ?? current.priceValue,
+        imageUrl: input.imageUrl ?? current.imageUrl,
+        merchantId: input.merchantId ?? current.merchantId,
+      };
+    } else {
+      result.push({
+        ...input,
+        id: createId('item'),
+        quantity: qty,
+        addedAt: now,
+      });
+    }
+  }
+  return result;
+}
+
+export class CartRepository {
+  constructor(private readonly storage: KeyValueStorage) {}
+
+  private async readCarts(): Promise<SavedCart[]> {
+    const raw = await this.storage.getItem(CARTS_STORAGE_KEY);
+    if (!raw) return [];
+    try {
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter(
+        (entry): entry is SavedCart =>
+          Boolean(entry) &&
+          typeof entry.id === 'string' &&
+          typeof entry.name === 'string' &&
+          isValidStoreId(entry.store) &&
+          Array.isArray(entry.items)
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  private async writeCarts(carts: SavedCart[]): Promise<void> {
+    await this.storage.setItem(CARTS_STORAGE_KEY, JSON.stringify(carts));
+  }
+
+  async listCarts(): Promise<SavedCart[]> {
+    const carts = await this.readCarts();
+    return sortCarts(carts);
+  }
+
+  async getCart(id: string): Promise<SavedCart | null> {
+    const carts = await this.readCarts();
+    return carts.find((cart) => cart.id === id) ?? null;
+  }
+
+  async createCart(input: {
+    name: string;
+    store: StoreId;
+    emoji?: string;
+    notes?: string;
+    items?: NewCartItemInput[];
+  }): Promise<SavedCart> {
+    const carts = await this.readCarts();
+    const now = new Date().toISOString();
+    const items = mergeItems([], input.items ?? [], now);
+
+    const cart: SavedCart = {
+      id: createId('cart'),
+      name: input.name.trim() || 'Yeni Sepet',
+      store: input.store,
+      emoji: input.emoji ?? '🛒',
+      notes: input.notes?.trim() || undefined,
+      items,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await this.writeCarts([cart, ...carts]);
+    return cart;
+  }
+
+  async renameCart(id: string, name: string, emoji?: string): Promise<SavedCart | null> {
+    const carts = await this.readCarts();
+    const idx = carts.findIndex((cart) => cart.id === id);
+    if (idx < 0) return null;
+
+    const updated: SavedCart = {
+      ...carts[idx],
+      name: name.trim() || carts[idx].name,
+      emoji: emoji ?? carts[idx].emoji,
+      updatedAt: new Date().toISOString(),
+    };
+    carts[idx] = updated;
+    await this.writeCarts(carts);
+    return updated;
+  }
+
+  async replaceCartItems(id: string, items: NewCartItemInput[]): Promise<SavedCart | null> {
+    const carts = await this.readCarts();
+    const idx = carts.findIndex((cart) => cart.id === id);
+    if (idx < 0) return null;
+
+    const now = new Date().toISOString();
+    const updated: SavedCart = {
+      ...carts[idx],
+      items: mergeItems([], items, now),
+      updatedAt: now,
+    };
+    carts[idx] = updated;
+    await this.writeCarts(carts);
+    return updated;
+  }
+
+  async deleteCart(id: string): Promise<void> {
+    const carts = await this.readCarts();
+    const next = carts.filter((cart) => cart.id !== id);
+    await this.writeCarts(next);
+  }
+
+  async duplicateCart(id: string): Promise<SavedCart | null> {
+    const source = await this.getCart(id);
+    if (!source) return null;
+    const now = new Date().toISOString();
+    const carts = await this.readCarts();
+    const copy: SavedCart = {
+      ...source,
+      id: createId('cart'),
+      name: `${source.name} (Kopya)`,
+      items: source.items.map((item) => ({
+        ...item,
+        id: createId('item'),
+        addedAt: now,
+      })),
+      createdAt: now,
+      updatedAt: now,
+      lastSyncedAt: undefined,
+    };
+    await this.writeCarts([copy, ...carts]);
+    return copy;
+  }
+
+  async addItemToCart(cartId: string, item: NewCartItemInput): Promise<SavedCart | null> {
+    return this.addItemsToCart(cartId, [item]);
+  }
+
+  async addItemsToCart(cartId: string, items: NewCartItemInput[]): Promise<SavedCart | null> {
+    const carts = await this.readCarts();
+    const idx = carts.findIndex((cart) => cart.id === cartId);
+    if (idx < 0) return null;
+
+    const now = new Date().toISOString();
+    const updated: SavedCart = {
+      ...carts[idx],
+      items: mergeItems(carts[idx].items, items, now),
+      updatedAt: now,
+    };
+    carts[idx] = updated;
+    await this.writeCarts(carts);
+    return updated;
+  }
+
+  async updateItemQuantity(
+    cartId: string,
+    itemId: string,
+    quantity: number
+  ): Promise<SavedCart | null> {
+    const carts = await this.readCarts();
+    const idx = carts.findIndex((cart) => cart.id === cartId);
+    if (idx < 0) return null;
+
+    const normalizedQty = Math.floor(quantity);
+    const nextItems =
+      normalizedQty <= 0
+        ? carts[idx].items.filter((item) => item.id !== itemId)
+        : carts[idx].items.map((item) =>
+            item.id === itemId ? { ...item, quantity: normalizedQty } : item
+          );
+
+    const updated: SavedCart = {
+      ...carts[idx],
+      items: nextItems,
+      updatedAt: new Date().toISOString(),
+    };
+    carts[idx] = updated;
+    await this.writeCarts(carts);
+    return updated;
+  }
+
+  async removeItem(cartId: string, itemId: string): Promise<SavedCart | null> {
+    return this.updateItemQuantity(cartId, itemId, 0);
+  }
+
+  async markCartSynced(cartId: string): Promise<SavedCart | null> {
+    const carts = await this.readCarts();
+    const idx = carts.findIndex((cart) => cart.id === cartId);
+    if (idx < 0) return null;
+
+    const now = new Date().toISOString();
+    const updated: SavedCart = {
+      ...carts[idx],
+      lastSyncedAt: now,
+      updatedAt: now,
+    };
+    carts[idx] = updated;
+    await this.writeCarts(carts);
+    return updated;
+  }
+
+  async getSettings(): Promise<AppSettings> {
+    const raw = await this.storage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_APP_SETTINGS };
+    try {
+      const parsed = JSON.parse(raw) as Partial<AppSettings>;
+      return {
+        syncMode: parsed.syncMode === 'merge' ? 'merge' : 'replace',
+        autoOpenStoreApp: Boolean(parsed.autoOpenStoreApp),
+      };
+    } catch {
+      return { ...DEFAULT_APP_SETTINGS };
+    }
+  }
+
+  async updateSettings(partial: Partial<AppSettings>): Promise<AppSettings> {
+    const current = await this.getSettings();
+    const next: AppSettings = {
+      ...current,
+      ...partial,
+    };
+    await this.storage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next));
+    return next;
+  }
+
+  async exportBackupJson(): Promise<string> {
+    const carts = await this.listCarts();
+    const payload: CartExportPayload = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      carts,
+    };
+    return JSON.stringify(payload, null, 2);
+  }
+
+  async importBackupJson(raw: string): Promise<{ importedCount: number }> {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      throw new Error('Geçersiz JSON formatı.');
+    }
+
+    if (!parsed || typeof parsed !== 'object') {
+      throw new Error('Yedek verisi okunamadı.');
+    }
+
+    const payload = parsed as Partial<CartExportPayload>;
+    if (payload.version !== 1 || !Array.isArray(payload.carts)) {
+      throw new Error('Desteklenmeyen yedek sürümü.');
+    }
+
+    const existing = await this.readCarts();
+    const existingIds = new Set(existing.map((c) => c.id));
+    const now = new Date().toISOString();
+    const imported: SavedCart[] = [];
+
+    for (const entry of payload.carts) {
+      if (
+        !entry ||
+        typeof entry.name !== 'string' ||
+        !isValidStoreId(entry.store) ||
+        !Array.isArray(entry.items)
+      ) {
+        continue;
+      }
+
+      const validItems: NewCartItemInput[] = entry.items
+        .filter(
+          (item) =>
+            Boolean(item) &&
+            typeof item.productUrl === 'string' &&
+            typeof item.title === 'string' &&
+            item.productUrl.trim().length > 0
+        )
+        .map((item) => ({
+          store: isValidStoreId(item.store) ? item.store : entry.store,
+          productUrl: item.productUrl,
+          productId: typeof item.productId === 'string' ? item.productId : null,
+          merchantId: typeof item.merchantId === 'string' ? item.merchantId : null,
+          variantId: typeof item.variantId === 'string' ? item.variantId : null,
+          variantLabel: typeof item.variantLabel === 'string' ? item.variantLabel : null,
+          title: item.title,
+          imageUrl: typeof item.imageUrl === 'string' ? item.imageUrl : null,
+          priceText: typeof item.priceText === 'string' ? item.priceText : null,
+          priceValue: typeof item.priceValue === 'number' ? item.priceValue : null,
+          quantity: typeof item.quantity === 'number' && item.quantity > 0 ? item.quantity : 1,
+        }));
+
+      const id =
+        typeof entry.id === 'string' && !existingIds.has(entry.id) ? entry.id : createId('cart');
+      existingIds.add(id);
+
+      imported.push({
+        id,
+        name: entry.name.trim() || 'İçe Aktarılan Sepet',
+        store: entry.store,
+        emoji: typeof entry.emoji === 'string' ? entry.emoji : '🛒',
+        notes: typeof entry.notes === 'string' ? entry.notes : undefined,
+        items: mergeItems([], validItems, now),
+        createdAt: typeof entry.createdAt === 'string' ? entry.createdAt : now,
+        updatedAt: typeof entry.updatedAt === 'string' ? entry.updatedAt : now,
+        lastSyncedAt: typeof entry.lastSyncedAt === 'string' ? entry.lastSyncedAt : undefined,
+      });
+    }
+
+    if (imported.length === 0) {
+      throw new Error('Yedekte geçerli sepet bulunamadı.');
+    }
+
+    await this.writeCarts([...imported, ...existing]);
+    return { importedCount: imported.length };
+  }
+}

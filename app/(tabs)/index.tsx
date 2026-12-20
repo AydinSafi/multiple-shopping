@@ -1,0 +1,480 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { Image } from 'expo-image';
+import { router } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { AddLinkModal } from '@/components/AddLinkModal';
+import { CreateCartModal } from '@/components/CreateCartModal';
+import { StoreBadge } from '@/components/StoreBadge';
+import { useCarts } from '@/context/CartsContext';
+import { getStoreAdapter } from '@/stores/registry';
+import type { SavedCart, StoreId } from '@/types/cart';
+import { colors, radius } from '@/theme/colors';
+import {
+  formatCurrencyTRY,
+  formatRelativeDate,
+  getCartEstimatedTotal,
+  getCartTotalQuantity,
+} from '@/utils/format';
+
+type FilterValue = 'all' | StoreId;
+
+export default function CartsHomeScreen() {
+  const { carts, loading, createCart, pendingSharedUrl, setPendingSharedUrl } = useCarts();
+  const [filter, setFilter] = useState<FilterValue>('all');
+  const [showCreate, setShowCreate] = useState(false);
+  const [showAddLink, setShowAddLink] = useState(false);
+  const [sharedUrlForModal, setSharedUrlForModal] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (pendingSharedUrl) {
+      setSharedUrlForModal(pendingSharedUrl);
+      setShowAddLink(true);
+      setPendingSharedUrl(null);
+    }
+  }, [pendingSharedUrl, setPendingSharedUrl]);
+
+  const filteredCarts = useMemo(() => {
+    if (filter === 'all') return carts;
+    return carts.filter((cart) => cart.store === filter);
+  }, [carts, filter]);
+
+  const handleGoToCart = (cart: SavedCart) => {
+    if (cart.items.length === 0) {
+      Alert.alert(
+        'Sepet Boş',
+        'Aktarım başlatmak için önce bu sepete en az bir ürün eklemelisiniz.',
+        [
+          { text: 'Tamam', style: 'cancel' },
+          { text: 'Ürün Ekle', onPress: () => router.push(`/cart/${cart.id}`) },
+        ]
+      );
+      return;
+    }
+    router.push(`/sync/${cart.id}`);
+  };
+
+  const renderCart = ({ item }: { item: SavedCart }) => {
+    const adapter = getStoreAdapter(item.store);
+    const totalQty = getCartTotalQuantity(item.items);
+    const { total, pricedItemCount } = getCartEstimatedTotal(item.items);
+    const previewItems = item.items.slice(0, 3);
+
+    return (
+      <Pressable
+        style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
+        onPress={() => router.push(`/cart/${item.id}`)}
+      >
+        <View style={styles.cardHeader}>
+          <View style={styles.cardTitleGroup}>
+            <Text style={styles.cardEmoji}>{item.emoji ?? '🛒'}</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.cardTitle} numberOfLines={1}>
+                {item.name}
+              </Text>
+              <Text style={styles.cardMeta}>
+                {item.items.length} çeşit • {totalQty} adet
+                {item.lastSyncedAt ? ` • Son aktarım: ${formatRelativeDate(item.lastSyncedAt)}` : ''}
+              </Text>
+            </View>
+          </View>
+          <StoreBadge store={item.store} compact />
+        </View>
+
+        {previewItems.length > 0 ? (
+          <View style={styles.previewList}>
+            {previewItems.map((prod) => (
+              <View key={prod.id} style={styles.previewRow}>
+                {prod.imageUrl ? (
+                  <Image
+                    source={{ uri: prod.imageUrl }}
+                    style={styles.previewThumb}
+                    cachePolicy="memory-disk"
+                    contentFit="cover"
+                    transition={150}
+                  />
+                ) : (
+                  <View style={[styles.previewThumb, styles.previewThumbPlaceholder]}>
+                    <Ionicons name="bag-outline" size={13} color={colors.textMuted} />
+                  </View>
+                )}
+                <Text style={styles.previewTitle} numberOfLines={1}>
+                  {prod.quantity > 1 ? `${prod.quantity}x ` : ''}
+                  {prod.title}
+                </Text>
+              </View>
+            ))}
+            {item.items.length > 3 ? (
+              <Text style={styles.moreText}>+{item.items.length - 3} ürün daha</Text>
+            ) : null}
+          </View>
+        ) : (
+          <Text style={styles.emptyCardHint}>Henüz ürün eklenmedi. Dokunarak ürün ekleyin.</Text>
+        )}
+
+        <View style={styles.cardFooter}>
+          <View>
+            {pricedItemCount > 0 ? (
+              <>
+                <Text style={styles.totalLabel}>Tahmini Tutar</Text>
+                <Text style={styles.totalValue}>{formatCurrencyTRY(total)}</Text>
+              </>
+            ) : (
+              <Text style={styles.totalLabel}>Fiyat aktarımda güncellenir</Text>
+            )}
+          </View>
+          <Pressable
+            style={[styles.goBtn, { backgroundColor: adapter.meta.brandColor }]}
+            onPress={(e) => {
+              e.stopPropagation();
+              handleGoToCart(item);
+            }}
+          >
+            <Text style={styles.goBtnText}>Sepete Git</Text>
+            <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
+          </Pressable>
+        </View>
+      </Pressable>
+    );
+  };
+
+  return (
+    <View style={styles.container}>
+      <View style={styles.filterRow}>
+        {(
+          [
+            { key: 'all', label: 'Tümü' },
+            { key: 'trendyol', label: 'Trendyol' },
+            { key: 'hepsiburada', label: 'Hepsiburada' },
+          ] as const
+        ).map((tab) => {
+          const active = filter === tab.key;
+          return (
+            <Pressable
+              key={tab.key}
+              style={[styles.filterChip, active && styles.filterChipActive]}
+              onPress={() => setFilter(tab.key)}
+            >
+              <Text style={[styles.filterText, active && styles.filterTextActive]}>
+                {tab.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      <View style={styles.actionRow}>
+        <Pressable
+          style={[styles.actionBtn, styles.actionBtnSecondary]}
+          onPress={() => {
+            setSharedUrlForModal(null);
+            setShowAddLink(true);
+          }}
+        >
+          <Ionicons name="link-outline" size={18} color={colors.primary} />
+          <Text style={styles.actionBtnSecondaryText}>Link Yapıştır</Text>
+        </Pressable>
+        <Pressable
+          style={[styles.actionBtn, styles.actionBtnPrimary]}
+          onPress={() => setShowCreate(true)}
+        >
+          <Ionicons name="add" size={20} color="#FFFFFF" />
+          <Text style={styles.actionBtnPrimaryText}>Yeni Sepet</Text>
+        </Pressable>
+      </View>
+
+      {loading ? (
+        <View style={styles.center}>
+          <ActivityIndicator size="large" color={colors.primary} />
+        </View>
+      ) : (
+        <FlatList
+          data={filteredCarts}
+          keyExtractor={(item) => item.id}
+          renderItem={renderCart}
+          contentContainerStyle={[
+            styles.listContent,
+            filteredCarts.length === 0 && styles.emptyListContent,
+          ]}
+          ListEmptyComponent={
+            <View style={styles.emptyBox}>
+              <Text style={styles.emptyIcon}>🛒</Text>
+              <Text style={styles.emptyTitle}>
+                {filter === 'all' ? 'Henüz kayıtlı sepetiniz yok' : 'Bu mağazada sepet yok'}
+              </Text>
+              <Text style={styles.emptySubtitle}>
+                Trendyol veya Hepsiburada ürün linklerini yapıştırarak ya da tarayıcı sekmesinden
+                mevcut sepetinizi tek tıkla kaydederek başlayın.
+              </Text>
+              <View style={styles.emptyCtas}>
+                <Pressable
+                  style={[styles.emptyBtn, styles.actionBtnPrimary]}
+                  onPress={() => setShowAddLink(true)}
+                >
+                  <Ionicons name="link-outline" size={17} color="#FFFFFF" />
+                  <Text style={styles.actionBtnPrimaryText}>Link ile Başla</Text>
+                </Pressable>
+                <Pressable
+                  style={[styles.emptyBtn, styles.actionBtnSecondary]}
+                  onPress={() => router.navigate('/(tabs)/browser')}
+                >
+                  <Ionicons name="globe-outline" size={17} color={colors.primary} />
+                  <Text style={styles.actionBtnSecondaryText}>Tarayıcıdan Sepeti Çek</Text>
+                </Pressable>
+              </View>
+            </View>
+          }
+        />
+      )}
+
+      <CreateCartModal
+        visible={showCreate}
+        initialStore={filter === 'all' ? 'trendyol' : filter}
+        onClose={() => setShowCreate(false)}
+        onSubmit={async (data) => {
+          const created = await createCart(data);
+          router.push(`/cart/${created.id}`);
+        }}
+      />
+
+      <AddLinkModal
+        visible={showAddLink}
+        initialUrl={sharedUrlForModal}
+        onClose={() => {
+          setShowAddLink(false);
+          setSharedUrlForModal(null);
+        }}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  filterRow: {
+    flexDirection: 'row',
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    gap: 8,
+  },
+  filterChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  filterChipActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  filterText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  filterTextActive: {
+    color: '#FFFFFF',
+  },
+  actionRow: {
+    flexDirection: 'row',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 10,
+  },
+  actionBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 11,
+    borderRadius: radius.md,
+  },
+  actionBtnPrimary: {
+    backgroundColor: colors.primary,
+  },
+  actionBtnPrimaryText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  actionBtnSecondary: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  actionBtnSecondaryText: {
+    color: colors.primary,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  listContent: {
+    paddingHorizontal: 16,
+    paddingBottom: 28,
+    gap: 12,
+  },
+  emptyListContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
+  },
+  card: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  cardPressed: {
+    opacity: 0.92,
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  cardTitleGroup: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  cardEmoji: {
+    fontSize: 26,
+  },
+  cardTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  cardMeta: {
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginTop: 2,
+  },
+  previewList: {
+    marginTop: 12,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: colors.surfaceMuted,
+    gap: 7,
+  },
+  previewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  previewThumb: {
+    width: 28,
+    height: 28,
+    borderRadius: 6,
+    backgroundColor: colors.surfaceMuted,
+  },
+  previewThumbPlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  previewTitle: {
+    flex: 1,
+    fontSize: 13,
+    color: colors.text,
+  },
+  moreText: {
+    fontSize: 12,
+    color: colors.textMuted,
+    fontWeight: '600',
+  },
+  emptyCardHint: {
+    marginTop: 12,
+    fontSize: 13,
+    color: colors.textMuted,
+    fontStyle: 'italic',
+  },
+  cardFooter: {
+    marginTop: 14,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: colors.surfaceMuted,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  totalLabel: {
+    fontSize: 11,
+    color: colors.textMuted,
+  },
+  totalValue: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  goBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: radius.md,
+  },
+  goBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  center: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyBox: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    padding: 24,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  emptyIcon: {
+    fontSize: 44,
+    marginBottom: 10,
+  },
+  emptyTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: colors.text,
+    marginBottom: 6,
+    textAlign: 'center',
+  },
+  emptySubtitle: {
+    fontSize: 13,
+    color: colors.textSecondary,
+    textAlign: 'center',
+    lineHeight: 19,
+    marginBottom: 18,
+  },
+  emptyCtas: {
+    width: '100%',
+    gap: 10,
+  },
+  emptyBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    borderRadius: radius.md,
+  },
+});
