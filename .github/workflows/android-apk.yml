@@ -1,9 +1,15 @@
 name: Build Android APK
 
 on:
-  push:
-    branches: [main, master]
   workflow_dispatch:
+    inputs:
+      release_notes:
+        description: 'Release notu (opsiyonel)'
+        required: false
+        default: 'Manuel Android arm64 APK derlemesi'
+
+permissions:
+  contents: write
 
 concurrency:
   group: android-apk-${{ github.ref }}
@@ -11,7 +17,7 @@ concurrency:
 
 jobs:
   build-android:
-    name: Typecheck, Test & Build APK
+    name: Typecheck, Test & Build arm64 APK
     runs-on: ubuntu-latest
 
     steps:
@@ -25,7 +31,7 @@ jobs:
           cache: npm
 
       - name: Setup JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
@@ -45,14 +51,30 @@ jobs:
       - name: Expo prebuild (Android)
         run: npx expo prebuild --platform android --clean --non-interactive
 
-      - name: Build standalone release APK
+      - name: Build slim arm64 release APK
         working-directory: android
-        run: ./gradlew assembleRelease --no-daemon
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
+
+      - name: Prepare APK file
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk sepetlerim-arm64.apk
+          ls -lh sepetlerim-arm64.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: sepetlerim-android-apk
-          path: android/app/build/outputs/apk/release/app-release.apk
+          name: sepetlerim-arm64-apk
+          path: sepetlerim-arm64.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v1.0.0-b${{ github.run_number }}"
+          NOTES="${{ inputs.release_notes }}"
+          gh release create "$TAG" sepetlerim-arm64.apk \
+            --latest \
+            --title "Sepetlerim Android APK (#${{ github.run_number }})" \
+            --notes "$NOTES (Commit: ${{ github.sha }})"
