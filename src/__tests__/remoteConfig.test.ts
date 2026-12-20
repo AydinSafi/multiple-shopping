@@ -1,0 +1,116 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createMemoryStorage } from '../storage/storageDriver';
+import {
+  BUILTIN_ADAPTERS_CONFIG,
+  getStoreSelectorConfig,
+  parseRemoteAdaptersConfig,
+  refreshRemoteAdapterConfig,
+  resetRemoteConfigForTests,
+} from '../stores/remoteConfig';
+import { trendyolAdapter } from '../stores/adapters/trendyol';
+
+describe('remoteConfig', () => {
+  beforeEach(() => {
+    resetRemoteConfigForTests();
+  });
+
+  it('validates and merges partial store overrides safely with built-in defaults', () => {
+    const parsed = parseRemoteAdaptersConfig({
+      schemaVersion: 1,
+      version: '2026.12.20-hotfix',
+      updatedAt: '2026-12-20T16:00:00Z',
+      stores: {
+        trendyol: {
+          addToCartSelectors: ['button.new-trendyol-add'],
+          removeButtonSelectors: [], // empty should fall back to built-in
+        },
+      },
+    });
+
+    expect(parsed).not.toBeNull();
+    expect(parsed?.version).toBe('2026.12.20-hotfix');
+    expect(parsed?.stores.trendyol.addToCartSelectors).toEqual(['button.new-trendyol-add']);
+    expect(parsed?.stores.trendyol.removeButtonSelectors).toEqual(
+      BUILTIN_ADAPTERS_CONFIG.stores.trendyol.removeButtonSelectors
+    );
+    expect(parsed?.stores.hepsiburada.addToCartSelectors).toEqual(
+      BUILTIN_ADAPTERS_CONFIG.stores.hepsiburada.addToCartSelectors
+    );
+  });
+
+  it('rejects malformed or wrong schemaVersion payloads', () => {
+    expect(parseRemoteAdaptersConfig(null)).toBeNull();
+    expect(parseRemoteAdaptersConfig({ schemaVersion: 2, version: 'x', stores: {} })).toBeNull();
+    expect(parseRemoteAdaptersConfig({ schemaVersion: 1, version: '', stores: {} })).toBeNull();
+  });
+
+  it('fetches remote JSON, caches it, and injects updated selectors into store adapter scripts', async () => {
+    const storage = createMemoryStorage();
+    let fetchCalls = 0;
+    const mockFetch = (async () => {
+      fetchCalls += 1;
+      return {
+        ok: true,
+        json: async () => ({
+          schemaVersion: 1,
+          version: '2026.12.20-remote',
+          updatedAt: '2026-12-20T16:05:00Z',
+          stores: {
+            trendyol: {
+              addToCartSelectors: ['button[data-testid="remote-add-btn"]'],
+            },
+          },
+        }),
+      } as unknown as Response;
+    }) as typeof fetch;
+
+    const status1 = await refreshRemoteAdapterConfig({
+      storage,
+      fetchImpl: mockFetch,
+      url: 'https://example.test/adapters.json',
+    });
+
+    expect(status1.source).toBe('remote');
+    expect(status1.version).toBe('2026.12.20-remote');
+    expect(fetchCalls).toBe(1);
+    expect(getStoreSelectorConfig('trendyol').addToCartSelectors).toEqual([
+      'button[data-testid="remote-add-btn"]',
+    ]);
+
+    const addScript = trendyolAdapter.buildAddToCartScript({
+      id: 'i1',
+      store: 'trendyol',
+      productUrl: 'https://www.trendyol.com/a/b-p-123',
+      productId: '123',
+      title: 'Test',
+      quantity: 1,
+      addedAt: '2026-12-20T00:00:00Z',
+    });
+    expect(addScript).toContain('button[data-testid=\\"remote-add-btn\\"]');
+
+    // Second non-forced call should serve fresh cache without hitting network
+    resetRemoteConfigForTests();
+    const status2 = await refreshRemoteAdapterConfig({
+      storage,
+      fetchImpl: mockFetch,
+      url: 'https://example.test/adapters.json',
+    });
+    expect(status2.source).toBe('cache');
+    expect(status2.version).toBe('2026.12.20-remote');
+    expect(fetchCalls).toBe(1);
+  });
+
+  it('fails soft and preserves built-in config when network fails', async () => {
+    const storage = createMemoryStorage();
+    const failingFetch = (async () => {
+      throw new Error('offline');
+    }) as typeof fetch;
+
+    const status = await refreshRemoteAdapterConfig({
+      storage,
+      fetchImpl: failingFetch,
+    });
+    expect(status.source).toBe('builtin');
+    expect(getStoreSelectorConfig('trendyol').addToCartSelectors.length).toBeGreaterThan(0);
+  });
+});

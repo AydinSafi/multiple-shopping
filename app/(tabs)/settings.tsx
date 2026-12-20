@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Modal,
   Pressable,
@@ -13,13 +14,55 @@ import {
 import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
 import { useCarts } from '@/context/CartsContext';
+import {
+  getRemoteConfigStatus,
+  refreshRemoteAdapterConfig,
+  type RemoteConfigStatus,
+} from '@/stores/remoteConfig';
 import type { SyncReplaceMode } from '@/types/cart';
 import { colors, radius } from '@/theme/colors';
+
+function formatConfigSource(source: RemoteConfigStatus['source']): string {
+  switch (source) {
+    case 'remote':
+      return 'Uzaktan JSON';
+    case 'cache':
+      return 'Önbellek';
+    default:
+      return 'Yerleşik';
+  }
+}
 
 export default function SettingsScreen() {
   const { settings, updateSettings, exportBackupJson, importBackupJson, carts } = useCarts();
   const [showImportModal, setShowImportModal] = useState(false);
   const [backupInput, setBackupInput] = useState('');
+  const [configStatus, setConfigStatus] = useState<RemoteConfigStatus>(() =>
+    getRemoteConfigStatus()
+  );
+  const [refreshingConfig, setRefreshingConfig] = useState(false);
+
+  const handleRefreshRemoteConfig = async () => {
+    if (refreshingConfig) return;
+    setRefreshingConfig(true);
+    try {
+      const updated = await refreshRemoteAdapterConfig({ force: true });
+      setConfigStatus(updated);
+      if (updated.source === 'remote') {
+        Alert.alert(
+          'Kurallar Güncellendi',
+          `Mağaza seçici kuralları güncellendi (Sürüm: ${updated.version}).`
+        );
+      } else {
+        Alert.alert(
+          'Mevcut Kurallar Korundu',
+          `Uzaktan güncelleme alınamadı. Aktif sürüm: ${updated.version} (${formatConfigSource(updated.source)}).`
+        );
+      }
+    } finally {
+      setRefreshingConfig(false);
+    }
+  };
 
   const handleModeChange = (mode: SyncReplaceMode) => {
     updateSettings({ syncMode: mode });
@@ -126,6 +169,28 @@ export default function SettingsScreen() {
             <Text style={styles.optionDesc}>Daha önce aldığınız JSON yedeğini yapıştırın</Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+        </Pressable>
+      </View>
+
+      <Text style={styles.sectionTitle}>Mağaza Kuralları (Uzaktan JSON)</Text>
+      <View style={styles.card}>
+        <Pressable
+          style={styles.actionRow}
+          onPress={handleRefreshRemoteConfig}
+          disabled={refreshingConfig}
+        >
+          <Ionicons name="cloud-download-outline" size={20} color={colors.primary} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.optionTitle}>Mağaza Seçicilerini Güncelle</Text>
+            <Text style={styles.optionDesc}>
+              Sürüm: {configStatus.version} • Kaynak: {formatConfigSource(configStatus.source)}
+            </Text>
+          </View>
+          {refreshingConfig ? (
+            <ActivityIndicator size="small" color={colors.primary} />
+          ) : (
+            <Ionicons name="refresh" size={18} color={colors.textMuted} />
+          )}
         </Pressable>
       </View>
 

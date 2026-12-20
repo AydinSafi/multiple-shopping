@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "version": "2026.12.20-1",
+  "updatedAt": "2026-12-20T15:15:00+03:00",
+  "stores": {
+    "trendyol": {
+      "cartRowSelectors": [
+        ".product-details-container",
+        "[class*=\"pb-basket-item\"]",
+        "[class*=\"basket-item-wrapper\"]"
+      ],
+      "removeButtonSelectors": [
+        "button[aria-label*=\"Sil\" i]",
+        "button[class*=\"trash\" i]",
+        "button[class*=\"delete\" i]",
+        "button[class*=\"remove\" i]",
+        "button[data-testid*=\"delete\" i]",
+        "button[data-testid*=\"remove\" i]",
+        "[class*=\"trash-icon\" i]",
+        "[class*=\"delete-icon\" i]",
+        "[class*=\"remove-item\" i]",
+        ".i-trash",
+        "[aria-label*=\"Sil\" i]",
+        "[data-testid*=\"trash\" i]"
+      ],
+      "addToCartSelectors": [
+        "button.add-to-basket",
+        "[data-testid=\"add-to-cart-button\"]",
+        "button[class*=\"add-to-basket\"]"
+      ],
+      "promoHideSelectors": [
+        "[class*=\"app-banner\"]",
+        "[class*=\"smart-banner\"]",
+        "[class*=\"smartbanner\"]",
+        "[class*=\"download-app\"]",
+        "[class*=\"open-in-app\"]",
+        "[id*=\"app-banner\"]",
+        "[id*=\"smart-banner\"]",
+        "[data-testid*=\"app-banner\"]",
+        "[class*=\"mobile-app-popup\"]",
+        "[class*=\"app-install\"]",
+        "[class*=\"banner-app\"]"
+      ]
+    },
+    "hepsiburada": {
+      "cartRowSelectors": [
+        "[class*=\"basket_item\"]",
+        "[data-test-id*=\"cart-item\"]",
+        "li[id*=\"product\"]"
+      ],
+      "removeButtonSelectors": [
+        "a[aria-label*=\"Ürünü Sil\"]",
+        "button[aria-label*=\"Ürünü Sil\"]",
+        "button[aria-label*=\"Sil\"]",
+        "a[aria-label*=\"Sil\"]",
+        "[data-test-id*=\"delete-button\"]",
+        "[class*=\"delete_product\"]"
+      ],
+      "addToCartSelectors": [
+        "[data-test-id=\"addToCart\"]",
+        "#addToCart"
+      ],
+      "promoHideSelectors": [
+        "[class*=\"app-banner\"]",
+        "[class*=\"smart-banner\"]",
+        "[class*=\"smartbanner\"]",
+        "[class*=\"download-app\"]",
+        "[class*=\"open-in-app\"]",
+        "[class*=\"appBanner\"]",
+        "[class*=\"mobileApp\"]",
+        "[data-test-id*=\"app-banner\"]",
+        "[id*=\"smartbanner\"]",
+        "[id*=\"app-banner\"]"
+      ]
+    }
+  }
+}

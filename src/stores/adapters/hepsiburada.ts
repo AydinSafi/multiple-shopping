@@ -1,5 +1,6 @@
 import type { CartItem } from '../../types/cart';
 import { colors } from '../../theme/colors';
+import { getStoreSelectorConfig } from '../remoteConfig';
 import type { StoreAdapter } from '../types';
 import { buildHideAppPromoScript, wrapInjectedScript } from './scriptHelpers';
 
@@ -71,6 +72,7 @@ export const hepsiburadaAdapter: StoreAdapter = {
   },
 
   buildReadCartScript(): string {
+    const cartRowQuery = JSON.stringify(getStoreSelectorConfig('hepsiburada').cartRowSelectors.join(', '));
     return wrapInjectedScript(
       'read_cart',
       `
@@ -81,7 +83,7 @@ export const hepsiburadaAdapter: StoreAdapter = {
       }
       var items = [];
       var seen = {};
-      var containers = Array.from(document.querySelectorAll('[class*="basket_item"], [data-test-id*="cart-item"], li[id*="product"]'));
+      var containers = Array.from(document.querySelectorAll(${cartRowQuery}));
       if (containers.length === 0) {
         var links = Array.from(document.querySelectorAll('a[href*="-p-"], a[href*="-pm-"]'));
         links.forEach(function (a) {
@@ -228,6 +230,9 @@ export const hepsiburadaAdapter: StoreAdapter = {
   },
 
   buildClearCartStepScript(): string {
+    const removeSelectorsJson = JSON.stringify(
+      getStoreSelectorConfig('hepsiburada').removeButtonSelectors
+    );
     return wrapInjectedScript(
       'clear_cart_step',
       `
@@ -235,14 +240,7 @@ export const hepsiburadaAdapter: StoreAdapter = {
         __post({ type: 'error', action: 'clear_cart_step', message: 'Doğrulama ekranı algılandı.' });
         return;
       }
-      var removeSelectors = [
-        'a[aria-label*="Ürünü Sil"]',
-        'button[aria-label*="Ürünü Sil"]',
-        'button[aria-label*="Sil"]',
-        'a[aria-label*="Sil"]',
-        '[data-test-id*="delete-button"]',
-        '[class*="delete_product"]'
-      ];
+      var removeSelectors = ${removeSelectorsJson};
       var removeButtons = [];
       removeSelectors.forEach(function (sel) {
         Array.from(document.querySelectorAll(sel)).forEach(function (el) {
@@ -295,6 +293,9 @@ export const hepsiburadaAdapter: StoreAdapter = {
 
   buildAddToCartScript(item: CartItem): string {
     const variantTarget = JSON.stringify((item.variantLabel ?? '').trim());
+    const addSelectorsJson = JSON.stringify(
+      getStoreSelectorConfig('hepsiburada').addToCartSelectors
+    );
     return wrapInjectedScript(
       'add_to_cart',
       `
@@ -322,9 +323,15 @@ export const hepsiburadaAdapter: StoreAdapter = {
       }
 
       setTimeout(function () {
-        var btn =
-          document.querySelector('[data-test-id="addToCart"]') ||
-          document.querySelector('#addToCart');
+        var addSelectors = ${addSelectorsJson};
+        var btn = null;
+        for (var a = 0; a < addSelectors.length; a++) {
+          var cand = document.querySelector(addSelectors[a]);
+          if (cand) {
+            btn = cand;
+            break;
+          }
+        }
 
         if (!btn) {
           var allButtons = Array.from(document.querySelectorAll('button, [role="button"]'));
@@ -387,17 +394,9 @@ export const hepsiburadaAdapter: StoreAdapter = {
   },
 
   buildCleanUiScript(): string {
-    return buildHideAppPromoScript('hepsiburada', [
-      '[class*="app-banner"]',
-      '[class*="smart-banner"]',
-      '[class*="smartbanner"]',
-      '[class*="download-app"]',
-      '[class*="open-in-app"]',
-      '[class*="appBanner"]',
-      '[class*="mobileApp"]',
-      '[data-test-id*="app-banner"]',
-      '[id*="smartbanner"]',
-      '[id*="app-banner"]',
-    ]);
+    return buildHideAppPromoScript(
+      'hepsiburada',
+      getStoreSelectorConfig('hepsiburada').promoHideSelectors
+    );
   },
 };

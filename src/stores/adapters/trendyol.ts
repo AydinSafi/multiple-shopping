@@ -1,5 +1,6 @@
 import type { CartItem } from '../../types/cart';
 import { colors } from '../../theme/colors';
+import { getStoreSelectorConfig } from '../remoteConfig';
 import type { StoreAdapter } from '../types';
 import { buildHideAppPromoScript, wrapInjectedScript } from './scriptHelpers';
 
@@ -278,6 +279,9 @@ export const trendyolAdapter: StoreAdapter = {
   },
 
   buildClearCartStepScript(): string {
+    const cfg = getStoreSelectorConfig('trendyol');
+    const cartRowQuery = JSON.stringify(cfg.cartRowSelectors.join(', '));
+    const removeSelectorsJson = JSON.stringify(cfg.removeButtonSelectors);
     return wrapInjectedScript(
       'clear_cart_step',
       `
@@ -302,21 +306,9 @@ export const trendyolAdapter: StoreAdapter = {
       }
 
       // Scope strictly inside cart product rows so we NEVER click header/login/promo buttons
-      var cartRowRoots = Array.from(document.querySelectorAll('.product-details-container, [class*="pb-basket-item"], [class*="basket-item-wrapper"]'));
-      var removeSelectors = [
-        'button[aria-label*="Sil" i]',
-        'button[class*="trash" i]',
-        'button[class*="delete" i]',
-        'button[class*="remove" i]',
-        'button[data-testid*="delete" i]',
-        'button[data-testid*="remove" i]',
-        '[class*="trash-icon" i]',
-        '[class*="delete-icon" i]',
-        '[class*="remove-item" i]',
-        '.i-trash',
-        '[aria-label*="Sil" i]',
-        '[data-testid*="trash" i]'
-      ];
+      var cartRowQuery = ${cartRowQuery};
+      var cartRowRoots = Array.from(document.querySelectorAll(cartRowQuery));
+      var removeSelectors = ${removeSelectorsJson};
       var removeButtons = [];
       cartRowRoots.forEach(function (row) {
         removeSelectors.forEach(function (sel) {
@@ -380,7 +372,7 @@ export const trendyolAdapter: StoreAdapter = {
         }
         setTimeout(function () {
           var remaining = 0;
-          var updatedRows = Array.from(document.querySelectorAll('.product-details-container, [class*="pb-basket-item"], [class*="basket-item-wrapper"]'));
+          var updatedRows = Array.from(document.querySelectorAll(cartRowQuery));
           updatedRows.forEach(function (row) {
             var hasLink = !!row.querySelector('a[href*="-p-"]');
             if (hasLink && __isVisible(row)) remaining += 1;
@@ -399,6 +391,7 @@ export const trendyolAdapter: StoreAdapter = {
 
   buildAddToCartScript(item: CartItem): string {
     const variantTarget = JSON.stringify((item.variantLabel ?? '').trim());
+    const addSelectorsJson = JSON.stringify(getStoreSelectorConfig('trendyol').addToCartSelectors);
     return wrapInjectedScript(
       'add_to_cart',
       `
@@ -427,10 +420,15 @@ export const trendyolAdapter: StoreAdapter = {
       }
 
       setTimeout(function () {
-        var btn =
-          document.querySelector('button.add-to-basket') ||
-          document.querySelector('[data-testid="add-to-cart-button"]') ||
-          document.querySelector('button[class*="add-to-basket"]');
+        var addSelectors = ${addSelectorsJson};
+        var btn = null;
+        for (var a = 0; a < addSelectors.length; a++) {
+          var cand = document.querySelector(addSelectors[a]);
+          if (cand) {
+            btn = cand;
+            break;
+          }
+        }
 
         if (!btn) {
           var allButtons = Array.from(document.querySelectorAll('button, [role="button"]'));
@@ -504,18 +502,6 @@ export const trendyolAdapter: StoreAdapter = {
   },
 
   buildCleanUiScript(): string {
-    return buildHideAppPromoScript('trendyol', [
-      '[class*="app-banner"]',
-      '[class*="smart-banner"]',
-      '[class*="smartbanner"]',
-      '[class*="download-app"]',
-      '[class*="open-in-app"]',
-      '[id*="app-banner"]',
-      '[id*="smart-banner"]',
-      '[data-testid*="app-banner"]',
-      '[class*="mobile-app-popup"]',
-      '[class*="app-install"]',
-      '[class*="banner-app"]',
-    ]);
+    return buildHideAppPromoScript('trendyol', getStoreSelectorConfig('trendyol').promoHideSelectors);
   },
 };

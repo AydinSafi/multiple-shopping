@@ -5,6 +5,7 @@ import { ShareIntentModule, useShareIntent } from 'expo-share-intent';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { CartsProvider, useCarts } from '@/context/CartsContext';
+import { refreshRemoteAdapterConfig } from '@/stores/remoteConfig';
 import { extractSharedProductInput } from '@/utils/shareIntent';
 import { colors } from '@/theme/colors';
 
@@ -15,6 +16,11 @@ function ShareAndDeepLinkBridge() {
     disabled: !ShareIntentModule,
     resetOnBackground: true,
   });
+
+  // Non-blocking background refresh of remote store selector rules (cached 6h)
+  useEffect(() => {
+    void refreshRemoteAdapterConfig();
+  }, []);
 
   // Handle OS Share Sheet (Paylaş -> Sepetlerim) without touching any WebView
   useEffect(() => {
