@@ -25,6 +25,9 @@ describe('store adapters injected JS scripts', () => {
         adapter.buildAddToCartScript(sampleItem),
         adapter.buildCleanUiScript(),
       ];
+      if (adapter.buildFastAddToCartScript) {
+        scripts.push(adapter.buildFastAddToCartScript(sampleItem));
+      }
 
       for (const raw of scripts) {
         const script = raw.trim();

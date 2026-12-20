@@ -150,4 +150,23 @@ describe('syncStateMachine', () => {
     expect(state.phase).toBe('adding_items');
     expect(state.clearAttempts).toBe(MAX_CLEAR_ATTEMPTS);
   });
+
+  it('advances multi-quantity item in a single step when addedAllQuantity is true', () => {
+    let state = syncReducer(createInitialSyncState(), {
+      type: 'START_SYNC',
+      items: [sampleItems[1]], // quantity: 2
+      mode: 'merge',
+    });
+    state = syncReducer(state, { type: 'AUTH_RESULT', loggedIn: true });
+    expect(state.phase).toBe('adding_items');
+
+    state = syncReducer(state, {
+      type: 'ADD_ITEM_RESULT',
+      success: true,
+      addedAllQuantity: true,
+      message: 'Hızlı aktarımla sepete eklendi (2 adet)',
+    });
+    expect(state.phase).toBe('verifying_cart');
+    expect(state.itemStatuses[sampleItems[1].id]).toBe('added');
+  });
 });

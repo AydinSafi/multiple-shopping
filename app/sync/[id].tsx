@@ -106,6 +106,8 @@ export default function SyncCartScreen() {
   const syncedMarkedRef = useRef(false);
   const lastExecutedSeqRef = useRef<number>(-1);
   const lastNavigatedSeqRef = useRef<number>(-1);
+  const domFallbackSeqRef = useRef<number>(-1);
+  const usedFastAddRef = useRef<boolean>(false);
 
   const adapter = cart ? getStoreAdapter(cart.store) : null;
   const initialSource = useMemo(
@@ -155,6 +157,25 @@ export default function SyncCartScreen() {
       if (!currentItem) return;
       lastNavigatedSeqRef.current = state.actionSeq;
 
+      const canFastAdd =
+        Boolean(adapter.buildFastAddToCartScript) &&
+        state.currentQuantityProgress === 0 &&
+        domFallbackSeqRef.current !== state.actionSeq &&
+        Boolean(currentUrl) &&
+        /^https?:\/\//i.test(currentUrl) &&
+        !adapter.isLoginOrAuthUrl(currentUrl);
+
+      if (canFastAdd && adapter.buildFastAddToCartScript) {
+        lastExecutedSeqRef.current = state.actionSeq;
+        usedFastAddRef.current = true;
+        appendLog(`FAST_ADD item=${currentItem.productId ?? currentItem.id} qty=${currentItem.quantity}`);
+        const fastScript = adapter.buildFastAddToCartScript(currentItem);
+        const timer = setTimeout(() => {
+          webViewRef.current?.injectJavaScript(fastScript);
+        }, 180);
+        return () => clearTimeout(timer);
+      }
+
       const sameProductLoaded =
         state.currentQuantityProgress > 0 ||
         (currentItem.productId && currentUrl.includes(currentItem.productId));
@@ -169,9 +190,10 @@ export default function SyncCartScreen() {
       navigateWebView(currentItem.productUrl);
     } else if (state.phase === 'verifying_cart') {
       lastNavigatedSeqRef.current = state.actionSeq;
-      if (adapter.isCartPageUrl(currentUrl)) {
+      if (adapter.isCartPageUrl(currentUrl) && !usedFastAddRef.current) {
         dispatch({ type: 'VERIFICATION_LOADED' });
       } else {
+        usedFastAddRef.current = false;
         navigateWebView(adapter.meta.cartUrl);
       }
     } else if (state.phase === 'checking_auth' && state.actionSeq > 1 && currentUrl) {
@@ -342,16 +364,27 @@ export default function SyncCartScreen() {
         break;
       case 'add_to_cart_result':
         appendLog(
-          `MSG add_to_cart ok=${msg.success} variant=${Boolean(msg.needsVariantSelection)} challenge=${Boolean(msg.challengeDetected)}${msg.message ? ` msg=${msg.message}` : ''}`
+          `MSG add_to_cart ok=${msg.success} allQty=${Boolean(msg.addedAllQuantity)} variant=${Boolean(msg.needsVariantSelection)} challenge=${Boolean(msg.challengeDetected)}${msg.message ? ` msg=${msg.message}` : ''}`
         );
         dispatch({
           type: 'ADD_ITEM_RESULT',
           success: msg.success,
           needsVariantSelection: msg.needsVariantSelection,
           challengeDetected: msg.challengeDetected,
+          addedAllQuantity: msg.addedAllQuantity,
           message: msg.message,
         });
         break;
+      case 'fast_add_fallback': {
+        const currentItem = state.items[state.currentItemIndex];
+        appendLog(`FAST_ADD_FALLBACK reason=${msg.reason ?? 'unknown'} -> DOM`);
+        if (state.phase === 'adding_items' && currentItem) {
+          domFallbackSeqRef.current = state.actionSeq;
+          lastExecutedSeqRef.current = -1;
+          navigateWebView(currentItem.productUrl);
+        }
+        break;
+      }
       case 'error':
         appendLog(`MSG error ${msg.message}`);
         if (state.phase === 'adding_items') {

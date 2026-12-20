@@ -156,6 +156,8 @@ export const trendyolAdapter: StoreAdapter = {
         var productId = idMatch ? idMatch[1] : null;
         var merchantMatch = href.match(/[?&]merchantId=(\\d+)/i);
         var merchantId = merchantMatch ? merchantMatch[1] : null;
+        var boutiqueMatch = href.match(/[?&]boutiqueId=(\\d+)/i);
+        var campaignId = boutiqueMatch ? parseInt(boutiqueMatch[1], 10) : null;
 
         var brandEl = row.querySelector('.product-brand-name, [class*="brand-name"]');
         var nameEl = row.querySelector('.product-name, [class*="product-name"]');
@@ -213,6 +215,7 @@ export const trendyolAdapter: StoreAdapter = {
           productUrl: href,
           productId: productId,
           merchantId: merchantId,
+          campaignId: isFinite(campaignId) ? campaignId : null,
           variantLabel: variantLabel,
           title: title,
           imageUrl: imageUrl,
@@ -528,6 +531,182 @@ export const trendyolAdapter: StoreAdapter = {
           });
         }, 900);
       }, 350);
+      `
+    );
+  },
+
+  buildFastAddToCartScript(item: CartItem): string {
+    const cfg = getStoreSelectorConfig('trendyol');
+    const addItemApiUrl = JSON.stringify(cfg.addItemApiUrl ?? '');
+    const productDetailApiUrl = JSON.stringify(cfg.productDetailApiUrl ?? '');
+    const payloadSeed = JSON.stringify({
+      productUrl: item.productUrl,
+      productId: item.productId,
+      merchantId: item.merchantId ?? null,
+      listingId: item.listingId ?? null,
+      campaignId: item.campaignId ?? null,
+      variantLabel: (item.variantLabel ?? '').trim(),
+      quantity: Math.max(1, item.quantity || 1),
+    });
+
+    return wrapInjectedScript(
+      'fast_add_to_cart',
+      `
+      if (__isChallengePage()) {
+        __post({
+          type: 'add_to_cart_result',
+          success: false,
+          challengeDetected: true,
+          message: 'Güvenlik doğrulaması algılandı. Lütfen doğrulamayı tamamlayıp "Devam Et"e basın.'
+        });
+        return;
+      }
+
+      var addUrl = ${addItemApiUrl};
+      var detailUrl = ${productDetailApiUrl};
+      var seed = ${payloadSeed};
+      if (!addUrl) {
+        __post({ type: 'fast_add_fallback', reason: 'no_api_url' });
+        return;
+      }
+
+      var urlStr = seed.productUrl || '';
+      var contentIdMatch = urlStr.match(/-p-(\\d+)/i);
+      var contentId = parseInt(seed.productId || (contentIdMatch ? contentIdMatch[1] : ''), 10);
+      var merchantMatch = urlStr.match(/[?&]merchantId=(\\d+)/i);
+      var merchantId = parseInt(seed.merchantId || (merchantMatch ? merchantMatch[1] : ''), 10);
+      var boutiqueMatch = urlStr.match(/[?&]boutiqueId=(\\d+)/i);
+      var campaignId = parseInt(String(seed.campaignId || (boutiqueMatch ? boutiqueMatch[1] : '') || 61), 10);
+      var listingId = seed.listingId || null;
+      var quantity = Math.max(1, parseInt(String(seed.quantity || 1), 10) || 1);
+
+      if (!isFinite(contentId) || contentId <= 0) {
+        __post({ type: 'fast_add_fallback', reason: 'missing_content_id' });
+        return;
+      }
+
+      function doPost(resolvedMerchantId, resolvedListingId, resolvedCampaignId) {
+        if (!isFinite(resolvedMerchantId) || resolvedMerchantId <= 0 || !resolvedListingId) {
+          __post({ type: 'fast_add_fallback', reason: 'missing_listing_or_merchant' });
+          return;
+        }
+        var body = {
+          contentId: contentId,
+          campaignId: isFinite(resolvedCampaignId) && resolvedCampaignId > 0 ? resolvedCampaignId : 61,
+          listingId: String(resolvedListingId),
+          merchantId: resolvedMerchantId,
+          quantity: quantity
+        };
+        fetch(addUrl, {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-web-req-source': 'StorefrontProductGateway'
+          },
+          body: JSON.stringify(body)
+        })
+          .then(function (resp) {
+            if (resp.status === 200 || resp.status === 201 || resp.status === 204) {
+              __post({
+                type: 'add_to_cart_result',
+                success: true,
+                addedAllQuantity: true,
+                message: 'Hızlı aktarımla sepete eklendi (' + quantity + ' adet)'
+              });
+            } else if (resp.status === 401) {
+              __post({
+                type: 'auth_status',
+                loggedIn: false,
+                url: window.location.href
+              });
+            } else {
+              __post({ type: 'fast_add_fallback', reason: 'api_status_' + resp.status });
+            }
+          })
+          .catch(function () {
+            __post({ type: 'fast_add_fallback', reason: 'post_network_error' });
+          });
+      }
+
+      if (listingId && isFinite(merchantId) && merchantId > 0) {
+        doPost(merchantId, listingId, campaignId);
+        return;
+      }
+
+      if (!detailUrl) {
+        __post({ type: 'fast_add_fallback', reason: 'no_detail_url' });
+        return;
+      }
+
+      var itemNumMatch = urlStr.match(/[?&]itemNumber=(\\d+)/i);
+      var query = '?contentId=' + contentId + (itemNumMatch ? '&itemNumber=' + itemNumMatch[1] : '') + '&channelId=1';
+      fetch(detailUrl + query, {
+        method: 'GET',
+        credentials: 'include',
+        headers: { Accept: 'application/json' }
+      })
+        .then(function (resp) {
+          if (!resp.ok) throw new Error('detail_status_' + resp.status);
+          return resp.json();
+        })
+        .then(function (data) {
+          var root = (data && data.result) ? data.result : data;
+          var desiredVariant = __norm(seed.variantLabel || '');
+          var chosenVariant = null;
+          var variants = (root && Array.isArray(root.variants)) ? root.variants : [];
+          if (desiredVariant && variants.length > 0) {
+            for (var i = 0; i < variants.length; i++) {
+              var v = variants[i];
+              var vVal = __norm((v && (v.attributeValue || v.value || v.name)) || '');
+              if (vVal && (vVal === desiredVariant || desiredVariant.indexOf(vVal) >= 0) && v.inStock !== false) {
+                chosenVariant = v;
+                break;
+              }
+            }
+          }
+          if (!chosenVariant && root && root.winnerVariant) {
+            chosenVariant = root.winnerVariant;
+          }
+          if (!chosenVariant && variants.length === 1) {
+            chosenVariant = variants[0];
+          }
+
+          var resolvedListing =
+            listingId ||
+            (chosenVariant && chosenVariant.listingId) ||
+            (root && root.winnerVariant && root.winnerVariant.listingId) ||
+            null;
+          var resolvedMerchant = isFinite(merchantId) && merchantId > 0
+            ? merchantId
+            : parseInt(
+                String(
+                  (chosenVariant && chosenVariant.merchantId) ||
+                  (root && root.merchantListing && root.merchantListing.merchant && root.merchantListing.merchant.id) ||
+                  (root && root.merchant && root.merchant.id) ||
+                  ''
+                ),
+                10
+              );
+          var resolvedCampaign =
+            (isFinite(campaignId) && campaignId > 0 ? campaignId : null) ||
+            parseInt(
+              String(
+                (root && root.merchantListing && root.merchantListing.campaign && root.merchantListing.campaign.id) ||
+                (root && root.campaign && root.campaign.id) ||
+                61
+              ),
+              10
+            );
+
+          doPost(resolvedMerchant, resolvedListing, resolvedCampaign);
+        })
+        .catch(function (err) {
+          __post({
+            type: 'fast_add_fallback',
+            reason: (err && err.message) ? String(err.message) : 'detail_fetch_failed'
+          });
+        });
       `
     );
   },

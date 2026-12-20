@@ -8,6 +8,8 @@ export interface CartItem {
   productUrl: string;
   productId: string | null;
   merchantId?: string | null;
+  listingId?: string | null;
+  campaignId?: number | null;
   variantId?: string | null;
   variantLabel?: string | null;
   title: string;

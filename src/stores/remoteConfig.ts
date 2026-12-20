@@ -6,6 +6,8 @@ export interface StoreSelectorConfig {
   removeButtonSelectors: string[];
   addToCartSelectors: string[];
   promoHideSelectors: string[];
+  addItemApiUrl?: string | null;
+  productDetailApiUrl?: string | null;
 }
 
 export interface RemoteAdaptersConfig {
@@ -35,6 +37,10 @@ export const BUILTIN_ADAPTERS_CONFIG: RemoteAdaptersConfig = {
   updatedAt: '2026-12-20T15:15:00+03:00',
   stores: {
     trendyol: {
+      addItemApiUrl:
+        'https://apigw.trendyol.com/discovery-sfint-checkout-service/api/sd-basket/v1/basket/items?language=tr&storefrontId=1&countryCode=TR&channelId=1',
+      productDetailApiUrl:
+        'https://apigw.trendyol.com/discovery-storefront-trproductgw-service/api/product-detail/content',
       cartRowSelectors: [
         '.product-details-container',
         '[class*="pb-basket-item"]',
@@ -126,6 +132,13 @@ function sanitizeSelectorList(raw: unknown, fallback: string[]): string[] {
   return cleaned.length > 0 ? cleaned : fallback;
 }
 
+function sanitizeOptionalHttpsUrl(raw: unknown, fallback?: string | null): string | null {
+  if (typeof raw !== 'string') return fallback ?? null;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('https://')) return fallback ?? null;
+  return trimmed;
+}
+
 function mergeStoreSelectors(
   rawStore: unknown,
   fallback: StoreSelectorConfig
@@ -140,6 +153,11 @@ function mergeStoreSelectors(
     ),
     addToCartSelectors: sanitizeSelectorList(obj.addToCartSelectors, fallback.addToCartSelectors),
     promoHideSelectors: sanitizeSelectorList(obj.promoHideSelectors, fallback.promoHideSelectors),
+    addItemApiUrl: sanitizeOptionalHttpsUrl(obj.addItemApiUrl, fallback.addItemApiUrl),
+    productDetailApiUrl: sanitizeOptionalHttpsUrl(
+      obj.productDetailApiUrl,
+      fallback.productDetailApiUrl
+    ),
   };
 }
 

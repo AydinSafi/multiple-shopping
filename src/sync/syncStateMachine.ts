@@ -51,6 +51,7 @@ export type SyncAction =
       success: boolean;
       needsVariantSelection?: boolean;
       challengeDetected?: boolean;
+      addedAllQuantity?: boolean;
       message?: string;
     }
   | { type: 'USER_RESUMED' }
@@ -280,7 +281,7 @@ export function syncReducer(state: SyncState, action: SyncAction): SyncState {
       }
 
       const targetQty = Math.max(1, currentItem.quantity);
-      const completedQty = state.currentQuantityProgress + 1;
+      const completedQty = action.addedAllQuantity ? targetQty : state.currentQuantityProgress + 1;
 
       if (completedQty < targetQty) {
         return {

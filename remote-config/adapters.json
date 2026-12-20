@@ -1,9 +1,11 @@
 {
   "schemaVersion": 1,
-  "version": "2026.12.20-1",
-  "updatedAt": "2026-12-20T15:15:00+03:00",
+  "version": "2026.12.20-2",
+  "updatedAt": "2026-12-20T19:20:00+03:00",
   "stores": {
     "trendyol": {
+      "addItemApiUrl": "https://apigw.trendyol.com/discovery-sfint-checkout-service/api/sd-basket/v1/basket/items?language=tr&storefrontId=1&countryCode=TR&channelId=1",
+      "productDetailApiUrl": "https://apigw.trendyol.com/discovery-storefront-trproductgw-service/api/product-detail/content",
       "cartRowSelectors": [
         ".product-details-container",
         "[class*=\"pb-basket-item\"]",

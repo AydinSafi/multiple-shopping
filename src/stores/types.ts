@@ -26,6 +26,8 @@ export interface ExtractedCartItem {
   productUrl: string;
   productId: string | null;
   merchantId?: string | null;
+  listingId?: string | null;
+  campaignId?: number | null;
   variantLabel?: string | null;
   title: string;
   imageUrl?: string | null;
@@ -62,7 +64,12 @@ export type WebViewBridgeMessage =
       success: boolean;
       needsVariantSelection?: boolean;
       challengeDetected?: boolean;
+      addedAllQuantity?: boolean;
       message?: string;
+    }
+  | {
+      type: 'fast_add_fallback';
+      reason?: string;
     }
   | {
       type: 'error';
@@ -80,5 +87,6 @@ export interface StoreAdapter {
   buildReadProductScript(): string;
   buildClearCartStepScript(): string;
   buildAddToCartScript(item: CartItem): string;
+  buildFastAddToCartScript?(item: CartItem): string;
   buildCleanUiScript(): string;
 }
