@@ -539,6 +539,19 @@ export const trendyolAdapter: StoreAdapter = {
     const cfg = getStoreSelectorConfig('trendyol');
     const addItemApiUrl = JSON.stringify(cfg.addItemApiUrl ?? '');
     const productDetailApiUrl = JSON.stringify(cfg.productDetailApiUrl ?? '');
+    const defaultCampaignId = JSON.stringify(cfg.defaultCampaignId ?? 61);
+    const payloadFieldsJson = JSON.stringify(
+      cfg.addItemPayloadFields ?? {
+        contentId: 'contentId',
+        campaignId: 'campaignId',
+        listingId: 'listingId',
+        merchantId: 'merchantId',
+        quantity: 'quantity',
+      }
+    );
+    const extraHeadersJson = JSON.stringify(
+      cfg.addItemExtraHeaders ?? { 'x-web-req-source': 'StorefrontProductGateway' }
+    );
     const payloadSeed = JSON.stringify({
       productUrl: item.productUrl,
       productId: item.productId,
@@ -564,6 +577,9 @@ export const trendyolAdapter: StoreAdapter = {
 
       var addUrl = ${addItemApiUrl};
       var detailUrl = ${productDetailApiUrl};
+      var defaultCampaignId = ${defaultCampaignId};
+      var fieldMap = ${payloadFieldsJson};
+      var extraHeaders = ${extraHeadersJson};
       var seed = ${payloadSeed};
       if (!addUrl) {
         __post({ type: 'fast_add_fallback', reason: 'no_api_url' });
@@ -576,7 +592,7 @@ export const trendyolAdapter: StoreAdapter = {
       var merchantMatch = urlStr.match(/[?&]merchantId=(\\d+)/i);
       var merchantId = parseInt(seed.merchantId || (merchantMatch ? merchantMatch[1] : ''), 10);
       var boutiqueMatch = urlStr.match(/[?&]boutiqueId=(\\d+)/i);
-      var campaignId = parseInt(String(seed.campaignId || (boutiqueMatch ? boutiqueMatch[1] : '') || 61), 10);
+      var campaignId = parseInt(String(seed.campaignId || (boutiqueMatch ? boutiqueMatch[1] : '') || defaultCampaignId), 10);
       var listingId = seed.listingId || null;
       var quantity = Math.max(1, parseInt(String(seed.quantity || 1), 10) || 1);
 
@@ -590,20 +606,24 @@ export const trendyolAdapter: StoreAdapter = {
           __post({ type: 'fast_add_fallback', reason: 'missing_listing_or_merchant' });
           return;
         }
-        var body = {
-          contentId: contentId,
-          campaignId: isFinite(resolvedCampaignId) && resolvedCampaignId > 0 ? resolvedCampaignId : 61,
-          listingId: String(resolvedListingId),
-          merchantId: resolvedMerchantId,
-          quantity: quantity
-        };
+        var body = {};
+        body[fieldMap.contentId || 'contentId'] = contentId;
+        body[fieldMap.campaignId || 'campaignId'] =
+          isFinite(resolvedCampaignId) && resolvedCampaignId > 0 ? resolvedCampaignId : defaultCampaignId;
+        body[fieldMap.listingId || 'listingId'] = String(resolvedListingId);
+        body[fieldMap.merchantId || 'merchantId'] = resolvedMerchantId;
+        body[fieldMap.quantity || 'quantity'] = quantity;
+
+        var reqHeaders = { 'Content-Type': 'application/json' };
+        if (extraHeaders && typeof extraHeaders === 'object') {
+          Object.keys(extraHeaders).forEach(function (k) {
+            reqHeaders[k] = extraHeaders[k];
+          });
+        }
         fetch(addUrl, {
           method: 'POST',
           credentials: 'include',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-web-req-source': 'StorefrontProductGateway'
-          },
+          headers: reqHeaders,
           body: JSON.stringify(body)
         })
           .then(function (resp) {

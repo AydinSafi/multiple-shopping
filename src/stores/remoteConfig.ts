@@ -1,6 +1,14 @@
 import type { StoreId } from '../types/cart';
 import { asyncStorageDriver, type KeyValueStorage } from '../storage/storageDriver';
 
+export interface AddItemPayloadFieldMap {
+  contentId: string;
+  campaignId: string;
+  listingId: string;
+  merchantId: string;
+  quantity: string;
+}
+
 export interface StoreSelectorConfig {
   cartRowSelectors: string[];
   removeButtonSelectors: string[];
@@ -8,6 +16,9 @@ export interface StoreSelectorConfig {
   promoHideSelectors: string[];
   addItemApiUrl?: string | null;
   productDetailApiUrl?: string | null;
+  defaultCampaignId?: number;
+  addItemPayloadFields?: AddItemPayloadFieldMap;
+  addItemExtraHeaders?: Record<string, string>;
 }
 
 export interface RemoteAdaptersConfig {
@@ -41,6 +52,17 @@ export const BUILTIN_ADAPTERS_CONFIG: RemoteAdaptersConfig = {
         'https://apigw.trendyol.com/discovery-sfint-checkout-service/api/sd-basket/v1/basket/items?language=tr&storefrontId=1&countryCode=TR&channelId=1',
       productDetailApiUrl:
         'https://apigw.trendyol.com/discovery-storefront-trproductgw-service/api/product-detail/content',
+      defaultCampaignId: 61,
+      addItemPayloadFields: {
+        contentId: 'contentId',
+        campaignId: 'campaignId',
+        listingId: 'listingId',
+        merchantId: 'merchantId',
+        quantity: 'quantity',
+      },
+      addItemExtraHeaders: {
+        'x-web-req-source': 'StorefrontProductGateway',
+      },
       cartRowSelectors: [
         '.product-details-container',
         '[class*="pb-basket-item"]',
@@ -132,19 +154,87 @@ function sanitizeSelectorList(raw: unknown, fallback: string[]): string[] {
   return cleaned.length > 0 ? cleaned : fallback;
 }
 
-function sanitizeOptionalHttpsUrl(raw: unknown, fallback?: string | null): string | null {
+const ALLOWED_API_HOST_SUFFIXES: Record<StoreId, string[]> = {
+  trendyol: ['trendyol.com'],
+  hepsiburada: ['hepsiburada.com'],
+};
+
+const SAFE_FIELD_NAME_RE = /^[A-Za-z_][A-Za-z0-9_.-]{0,48}$/;
+const SAFE_EXTRA_HEADER_RE = /^x-[a-z0-9-]{1,40}$/i;
+
+function sanitizeOptionalStoreHttpsUrl(
+  store: StoreId,
+  raw: unknown,
+  fallback?: string | null
+): string | null {
   if (typeof raw !== 'string') return fallback ?? null;
   const trimmed = raw.trim();
-  if (!trimmed.startsWith('https://')) return fallback ?? null;
-  return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return fallback ?? null;
+    const host = parsed.hostname.toLowerCase();
+    const allowed = ALLOWED_API_HOST_SUFFIXES[store].some(
+      (suffix) => host === suffix || host.endsWith(`.${suffix}`)
+    );
+    return allowed ? trimmed : (fallback ?? null);
+  } catch {
+    return fallback ?? null;
+  }
+}
+
+function sanitizePayloadFields(
+  raw: unknown,
+  fallback?: AddItemPayloadFieldMap
+): AddItemPayloadFieldMap | undefined {
+  if (!fallback) return undefined;
+  if (!raw || typeof raw !== 'object') return fallback;
+  const obj = raw as Record<string, unknown>;
+  const pick = (key: keyof AddItemPayloadFieldMap): string => {
+    const val = obj[key];
+    return typeof val === 'string' && SAFE_FIELD_NAME_RE.test(val.trim())
+      ? val.trim()
+      : fallback[key];
+  };
+  return {
+    contentId: pick('contentId'),
+    campaignId: pick('campaignId'),
+    listingId: pick('listingId'),
+    merchantId: pick('merchantId'),
+    quantity: pick('quantity'),
+  };
+}
+
+function sanitizeExtraHeaders(
+  raw: unknown,
+  fallback?: Record<string, string>
+): Record<string, string> | undefined {
+  if (!raw || typeof raw !== 'object') return fallback;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (
+      SAFE_EXTRA_HEADER_RE.test(k) &&
+      typeof v === 'string' &&
+      v.trim().length > 0 &&
+      v.trim().length <= 120
+    ) {
+      out[k] = v.trim();
+    }
+  }
+  return Object.keys(out).length > 0 ? out : fallback;
 }
 
 function mergeStoreSelectors(
+  store: StoreId,
   rawStore: unknown,
   fallback: StoreSelectorConfig
 ): StoreSelectorConfig {
   if (!rawStore || typeof rawStore !== 'object') return fallback;
   const obj = rawStore as Record<string, unknown>;
+  const rawCamp = obj.defaultCampaignId;
+  const defaultCampaignId =
+    typeof rawCamp === 'number' && Number.isInteger(rawCamp) && rawCamp > 0
+      ? rawCamp
+      : fallback.defaultCampaignId;
   return {
     cartRowSelectors: sanitizeSelectorList(obj.cartRowSelectors, fallback.cartRowSelectors),
     removeButtonSelectors: sanitizeSelectorList(
@@ -153,10 +243,20 @@ function mergeStoreSelectors(
     ),
     addToCartSelectors: sanitizeSelectorList(obj.addToCartSelectors, fallback.addToCartSelectors),
     promoHideSelectors: sanitizeSelectorList(obj.promoHideSelectors, fallback.promoHideSelectors),
-    addItemApiUrl: sanitizeOptionalHttpsUrl(obj.addItemApiUrl, fallback.addItemApiUrl),
-    productDetailApiUrl: sanitizeOptionalHttpsUrl(
+    addItemApiUrl: sanitizeOptionalStoreHttpsUrl(store, obj.addItemApiUrl, fallback.addItemApiUrl),
+    productDetailApiUrl: sanitizeOptionalStoreHttpsUrl(
+      store,
       obj.productDetailApiUrl,
       fallback.productDetailApiUrl
+    ),
+    defaultCampaignId,
+    addItemPayloadFields: sanitizePayloadFields(
+      obj.addItemPayloadFields,
+      fallback.addItemPayloadFields
+    ),
+    addItemExtraHeaders: sanitizeExtraHeaders(
+      obj.addItemExtraHeaders,
+      fallback.addItemExtraHeaders
     ),
   };
 }
@@ -181,8 +281,13 @@ export function parseRemoteAdaptersConfig(raw: unknown): RemoteAdaptersConfig | 
         ? obj.updatedAt.trim()
         : BUILTIN_ADAPTERS_CONFIG.updatedAt,
     stores: {
-      trendyol: mergeStoreSelectors(storesObj.trendyol, BUILTIN_ADAPTERS_CONFIG.stores.trendyol),
+      trendyol: mergeStoreSelectors(
+        'trendyol',
+        storesObj.trendyol,
+        BUILTIN_ADAPTERS_CONFIG.stores.trendyol
+      ),
       hepsiburada: mergeStoreSelectors(
+        'hepsiburada',
         storesObj.hepsiburada,
         BUILTIN_ADAPTERS_CONFIG.stores.hepsiburada
       ),

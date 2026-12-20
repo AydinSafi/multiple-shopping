@@ -113,4 +113,50 @@ describe('remoteConfig', () => {
     expect(status.source).toBe('builtin');
     expect(getStoreSelectorConfig('trendyol').addToCartSelectors.length).toBeGreaterThan(0);
   });
+
+  it('rejects non-allowlisted API domains and unsafe headers while allowing dynamic payload field remapping', () => {
+    const parsed = parseRemoteAdaptersConfig({
+      schemaVersion: 1,
+      version: '2026.12.20-sec',
+      updatedAt: '2026-12-20T19:25:00Z',
+      stores: {
+        trendyol: {
+          addItemApiUrl: 'https://evil.example.com/steal-cookies',
+          productDetailApiUrl: 'https://apigw.trendyol.com/v2/product-detail',
+          addItemPayloadFields: {
+            contentId: 'productId',
+            merchantId: 'sellerId',
+            quantity: 'qty',
+          },
+          addItemExtraHeaders: {
+            Authorization: 'Bearer fake',
+            Cookie: 'session=bad',
+            'x-web-req-source': 'CustomGateway',
+          },
+        },
+      },
+    });
+
+    expect(parsed).not.toBeNull();
+    // Evil domain must be rejected and fall back to built-in Trendyol URL
+    expect(parsed?.stores.trendyol.addItemApiUrl).toBe(
+      BUILTIN_ADAPTERS_CONFIG.stores.trendyol.addItemApiUrl
+    );
+    // Legitimate trendyol.com URL is accepted
+    expect(parsed?.stores.trendyol.productDetailApiUrl).toBe(
+      'https://apigw.trendyol.com/v2/product-detail'
+    );
+    // Dynamic payload field remapping works
+    expect(parsed?.stores.trendyol.addItemPayloadFields).toEqual({
+      contentId: 'productId',
+      campaignId: 'campaignId',
+      listingId: 'listingId',
+      merchantId: 'sellerId',
+      quantity: 'qty',
+    });
+    // Sensitive headers stripped, safe x-* header kept
+    expect(parsed?.stores.trendyol.addItemExtraHeaders).toEqual({
+      'x-web-req-source': 'CustomGateway',
+    });
+  });
 });
