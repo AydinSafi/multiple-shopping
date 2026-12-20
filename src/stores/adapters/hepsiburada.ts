@@ -83,12 +83,25 @@ export const hepsiburadaAdapter: StoreAdapter = {
       }
       var items = [];
       var seen = {};
-      var containers = Array.from(document.querySelectorAll(${cartRowQuery}));
+      var RECOMMENDATION_SELECTOR = '[class*="recommend" i], [class*="slider" i], [class*="carousel" i], [class*="widget" i], [class*="similar" i], [class*="cross-sell" i], [data-test-id*="recommend" i]';
+      function isInsideRecommendation(el) {
+        return !!(el && el.closest && el.closest(RECOMMENDATION_SELECTOR));
+      }
+      function hasCartRowControls(row) {
+        if (!row) return false;
+        return !!row.querySelector('input[name="quantity"], input[type="number"], [aria-label*="Sil" i], [data-test-id*="delete"], [class*="delete_product"]');
+      }
+
+      var containers = Array.from(document.querySelectorAll(${cartRowQuery}))
+        .filter(function (row) { return !isInsideRecommendation(row); });
       if (containers.length === 0) {
-        var links = Array.from(document.querySelectorAll('a[href*="-p-"], a[href*="-pm-"]'));
+        var links = Array.from(document.querySelectorAll('a[href*="-p-"], a[href*="-pm-"]'))
+          .filter(function (a) { return !isInsideRecommendation(a); });
         links.forEach(function (a) {
           var row = a.closest('li, article, section, [class*="product_item"], [class*="item"]') || a.parentElement;
-          if (row && containers.indexOf(row) < 0) containers.push(row);
+          if (row && !isInsideRecommendation(row) && hasCartRowControls(row) && containers.indexOf(row) < 0) {
+            containers.push(row);
+          }
         });
       }
 

@@ -92,6 +92,22 @@ export const trendyolAdapter: StoreAdapter = {
       var items = [];
       var seen = {};
 
+      var RECOMMENDATION_SELECTOR = '[class*="recommend" i], [class*="slider" i], [class*="carousel" i], [class*="widget" i], [class*="similar" i], [class*="cross-sell" i], [class*="upsell" i], [data-testid*="recommend" i], [data-testid*="carousel" i]';
+
+      function isInsideRecommendation(el) {
+        return !!(el && el.closest && el.closest(RECOMMENDATION_SELECTOR));
+      }
+
+      function hasCartRowControls(row) {
+        if (!row) return false;
+        return !!(
+          row.matches('.product-details-container, [class*="pb-basket-item"], [data-testid*="basket-item"]') ||
+          row.querySelector(
+            'a.product-details-name, button.compact-mweb-quantity-picker, [data-testid="quantity-selector"], input[type="number"], input[class*="counter-content"], input[type="checkbox"], [aria-label*="Sil" i], [class*="trash" i], [class*="delete" i]'
+          )
+        );
+      }
+
       // Find the smallest ancestor around a product link that also contains its price/image/quantity
       function findCartRow(linkEl) {
         var node = linkEl.parentElement;
@@ -104,16 +120,31 @@ export const trendyolAdapter: StoreAdapter = {
           node = node.parentElement;
           depth++;
         }
-        return linkEl.closest('[class*="pb-basket-item"], [class*="basket-item"], [data-testid*="basket-item"], section, article, li') || linkEl.parentElement;
+        return linkEl.closest('.product-details-container, [class*="pb-basket-item"], [class*="basket-item"], [data-testid*="basket-item"], section, article, li') || linkEl.parentElement;
       }
 
-      var containers = Array.from(document.querySelectorAll('[class*="pb-basket-item"], [data-testid*="basket-item"]'));
+      var containers = Array.from(document.querySelectorAll('[class*="pb-basket-item"], [data-testid*="basket-item"]'))
+        .filter(function (row) { return !isInsideRecommendation(row); });
+
       if (containers.length === 0) {
-        // Mobile Trendyol (/sepetim) uses a.product-details-name[href*="-p-"]
-        var links = Array.from(document.querySelectorAll('a.product-details-name[href*="-p-"], a[href*="-p-"]'));
-        links.forEach(function (a) {
+        // Mobile Trendyol (/sepetim) strictly uses a.product-details-name[href*="-p-"] for actual cart items
+        var strictLinks = Array.from(document.querySelectorAll('a.product-details-name[href*="-p-"]'))
+          .filter(function (a) { return !isInsideRecommendation(a); });
+        strictLinks.forEach(function (a) {
           var row = findCartRow(a);
-          if (row && containers.indexOf(row) < 0) containers.push(row);
+          if (row && !isInsideRecommendation(row) && containers.indexOf(row) < 0) containers.push(row);
+        });
+      }
+
+      if (containers.length === 0) {
+        // Last-resort fallback: generic product links ONLY if outside recommendation sections AND inside a row with cart controls
+        var fallbackLinks = Array.from(document.querySelectorAll('a[href*="-p-"]'))
+          .filter(function (a) { return !isInsideRecommendation(a); });
+        fallbackLinks.forEach(function (a) {
+          var row = findCartRow(a);
+          if (row && !isInsideRecommendation(row) && hasCartRowControls(row) && containers.indexOf(row) < 0) {
+            containers.push(row);
+          }
         });
       }
 

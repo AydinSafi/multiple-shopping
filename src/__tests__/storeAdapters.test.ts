@@ -45,4 +45,12 @@ describe('store adapters injected JS scripts', () => {
       expect(script).toContain('captcha');
     }
   });
+
+  it('excludes recommendation/carousel cards in readCart scripts', () => {
+    for (const adapter of [trendyolAdapter, hepsiburadaAdapter]) {
+      const script = adapter.buildReadCartScript();
+      expect(script).toContain('isInsideRecommendation');
+      expect(script).toContain('hasCartRowControls');
+    }
+  });
 });
