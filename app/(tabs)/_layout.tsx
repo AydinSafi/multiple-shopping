@@ -33,6 +33,7 @@ export default function TabsLayout() {
         name="index"
         options={{
           title: 'Sepetlerim',
+          headerShown: false,
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="cart-outline" size={size} color={typeof color === 'string' ? color : colors.primary} />
           ),
@@ -42,6 +43,7 @@ export default function TabsLayout() {
         name="browser"
         options={{
           title: 'Tarayıcı',
+          headerShown: false,
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="globe-outline" size={size} color={typeof color === 'string' ? color : colors.primary} />
           ),

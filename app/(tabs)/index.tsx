@@ -10,12 +10,14 @@ import {
 } from 'react-native';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { AddLinkModal } from '@/components/AddLinkModal';
 import { CreateCartModal } from '@/components/CreateCartModal';
 import { StoreBadge } from '@/components/StoreBadge';
+import { StoreIcon } from '@/components/StoreIcon';
 import { useCarts } from '@/context/CartsContext';
-import { getStoreAdapter } from '@/stores/registry';
+import { getStoreAdapter, STORE_LIST } from '@/stores/registry';
 import type { SavedCart, StoreId } from '@/types/cart';
 import { colors, radius } from '@/theme/colors';
 import {
@@ -28,11 +30,22 @@ import {
 type FilterValue = 'all' | StoreId;
 
 export default function CartsHomeScreen() {
+  const insets = useSafeAreaInsets();
   const { carts, loading, createCart, pendingSharedUrl, setPendingSharedUrl } = useCarts();
   const [filter, setFilter] = useState<FilterValue>('all');
   const [showCreate, setShowCreate] = useState(false);
   const [showAddLink, setShowAddLink] = useState(false);
   const [sharedUrlForModal, setSharedUrlForModal] = useState<string | null>(null);
+
+  const storeCounts = useMemo(() => {
+    let trendyol = 0;
+    let hepsiburada = 0;
+    for (const c of carts) {
+      if (c.store === 'trendyol') trendyol += 1;
+      else if (c.store === 'hepsiburada') hepsiburada += 1;
+    }
+    return { trendyol, hepsiburada };
+  }, [carts]);
 
   useEffect(() => {
     if (pendingSharedUrl) {
@@ -148,47 +161,65 @@ export default function CartsHomeScreen() {
 
   return (
     <View style={styles.container}>
+      {/* Compact Header with inline quick actions */}
+      <View style={[styles.headerBar, { paddingTop: Math.max(insets.top, 8) + 6 }]}>
+        <Text style={styles.headerTitle}>Sepetlerim</Text>
+        <View style={styles.headerActions}>
+          <Pressable
+            style={styles.headerBtnGhost}
+            onPress={() => {
+              setSharedUrlForModal(null);
+              setShowAddLink(true);
+            }}
+          >
+            <Ionicons name="link-outline" size={16} color={colors.primary} />
+            <Text style={styles.headerBtnGhostText}>Link</Text>
+          </Pressable>
+          <Pressable style={styles.headerBtnPrimary} onPress={() => setShowCreate(true)}>
+            <Ionicons name="add" size={18} color="#FFFFFF" />
+            <Text style={styles.headerBtnPrimaryText}>Yeni</Text>
+          </Pressable>
+        </View>
+      </View>
+
+      {/* Compact Icon Filter Strip */}
       <View style={styles.filterRow}>
-        {(
-          [
-            { key: 'all', label: 'Tümü' },
-            { key: 'trendyol', label: 'Trendyol' },
-            { key: 'hepsiburada', label: 'Hepsiburada' },
-          ] as const
-        ).map((tab) => {
-          const active = filter === tab.key;
+        <Pressable
+          style={[styles.filterChip, filter === 'all' && styles.filterChipActive]}
+          onPress={() => setFilter('all')}
+        >
+          <Text style={[styles.filterText, filter === 'all' && styles.filterTextActive]}>
+            Tümü ({carts.length})
+          </Text>
+        </Pressable>
+        {STORE_LIST.map((storeMeta) => {
+          const active = filter === storeMeta.id;
+          const count = storeCounts[storeMeta.id];
           return (
             <Pressable
-              key={tab.key}
-              style={[styles.filterChip, active && styles.filterChipActive]}
-              onPress={() => setFilter(tab.key)}
+              key={storeMeta.id}
+              style={[
+                styles.storeFilterChip,
+                active && {
+                  borderColor: storeMeta.brandColor,
+                  backgroundColor: storeMeta.brandBg,
+                },
+              ]}
+              onPress={() => setFilter(storeMeta.id)}
+              accessibilityLabel={storeMeta.displayName}
             >
-              <Text style={[styles.filterText, active && styles.filterTextActive]}>
-                {tab.label}
+              <StoreIcon store={storeMeta.id} size={18} />
+              <Text
+                style={[
+                  styles.storeFilterCount,
+                  active && { color: storeMeta.brandColor },
+                ]}
+              >
+                {count}
               </Text>
             </Pressable>
           );
         })}
-      </View>
-
-      <View style={styles.actionRow}>
-        <Pressable
-          style={[styles.actionBtn, styles.actionBtnSecondary]}
-          onPress={() => {
-            setSharedUrlForModal(null);
-            setShowAddLink(true);
-          }}
-        >
-          <Ionicons name="link-outline" size={18} color={colors.primary} />
-          <Text style={styles.actionBtnSecondaryText}>Link Yapıştır</Text>
-        </Pressable>
-        <Pressable
-          style={[styles.actionBtn, styles.actionBtnPrimary]}
-          onPress={() => setShowCreate(true)}
-        >
-          <Ionicons name="add" size={20} color="#FFFFFF" />
-          <Text style={styles.actionBtnPrimaryText}>Yeni Sepet</Text>
-        </Pressable>
       </View>
 
       {loading ? (
@@ -262,15 +293,64 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
+  headerBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: colors.surface,
+    paddingHorizontal: 16,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  headerTitle: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  headerBtnGhost: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceMuted,
+  },
+  headerBtnGhostText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  headerBtnPrimary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: radius.md,
+    backgroundColor: colors.primary,
+  },
+  headerBtnPrimaryText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
   filterRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: 16,
-    paddingTop: 12,
+    paddingVertical: 10,
     gap: 8,
   },
   filterChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
     borderWidth: 1,
@@ -281,27 +361,28 @@ const styles = StyleSheet.create({
     borderColor: colors.primary,
   },
   filterText: {
-    fontSize: 13,
-    fontWeight: '600',
+    fontSize: 12,
+    fontWeight: '700',
     color: colors.textSecondary,
   },
   filterTextActive: {
     color: '#FFFFFF',
   },
-  actionRow: {
-    flexDirection: 'row',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    gap: 10,
-  },
-  actionBtn: {
-    flex: 1,
+  storeFilterChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
     gap: 6,
-    paddingVertical: 11,
-    borderRadius: radius.md,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    borderWidth: 1.5,
+    borderColor: colors.border,
+  },
+  storeFilterCount: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.textSecondary,
   },
   actionBtnPrimary: {
     backgroundColor: colors.primary,

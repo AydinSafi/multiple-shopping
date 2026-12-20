@@ -1,24 +1,42 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  BackHandler,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { Ionicons } from '@expo/vector-icons';
 import { CartSwitcherModal } from '@/components/CartSwitcherModal';
 import { ImportCartModal } from '@/components/ImportCartModal';
 import { PickCartModal } from '@/components/PickCartModal';
+import { StoreIcon } from '@/components/StoreIcon';
 import { useCarts } from '@/context/CartsContext';
 import { getStoreAdapter, openNativeStoreCart, STORE_LIST } from '@/stores/registry';
 import { MOBILE_BROWSER_USER_AGENT } from '@/stores/webviewConfig';
 import type { ExtractedCartItem, WebViewBridgeMessage } from '@/stores/types';
 import type { StoreId } from '@/types/cart';
 import { colors, radius } from '@/theme/colors';
+
+function isStoreHomeUrl(store: StoreId, rawUrl: string): boolean {
+  if (!rawUrl) return true;
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+    const path = parsed.pathname.replace(/\/+$/, '') || '/';
+    if (store === 'trendyol') {
+      return host.includes('trendyol.com') && (path === '/' || path === '/anasayfa');
+    }
+    return host.includes('hepsiburada.com') && (path === '/' || path === '/anasayfa');
+  } catch {
+    return false;
+  }
+}
 
 interface TabNavState {
   url: string;
@@ -53,6 +71,7 @@ function createInitialTabStates(): Record<StoreId, TabNavState> {
 }
 
 export default function BrowserScreen() {
+  const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ store?: string }>();
   const initialStore: StoreId = params.store === 'hepsiburada' ? 'hepsiburada' : 'trendyol';
 
@@ -212,9 +231,28 @@ export default function BrowserScreen() {
     }
   };
 
+  const activeNavRef = useRef({ activeStore, canGoBack: activeTab.canGoBack, url: activeTab.url });
+  activeNavRef.current = { activeStore, canGoBack: activeTab.canGoBack, url: activeTab.url };
+
+  // Android Back button: navigate back inside WebView unless we're on the store's home page
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        const { activeStore: currentStore, canGoBack, url } = activeNavRef.current;
+        if (canGoBack && !isStoreHomeUrl(currentStore, url)) {
+          webViewRefs.current[currentStore]?.goBack();
+          return true;
+        }
+        return false;
+      });
+      return () => sub.remove();
+    }, [])
+  );
+
   return (
     <View style={styles.container}>
-      <View style={styles.topBar}>
+      {/* Single ultra-slim top bar: store icons on left, 3 minimal nav icons on right */}
+      <View style={[styles.topBar, { paddingTop: Math.max(insets.top, 8) + 4 }]}>
         <View style={styles.storeSwitcher}>
           {STORE_LIST.map((item) => {
             const active = activeStore === item.id;
@@ -223,21 +261,20 @@ export default function BrowserScreen() {
               <Pressable
                 key={item.id}
                 style={[
-                  styles.storePill,
-                  active && { backgroundColor: item.brandColor },
+                  styles.storeIconBtn,
+                  active
+                    ? { borderColor: item.brandColor, backgroundColor: item.brandBg }
+                    : styles.storeIconBtnInactive,
                 ]}
                 onPress={() => selectStore(item.id)}
+                accessibilityLabel={item.displayName}
               >
-                <View
-                  style={[
-                    styles.liveDot,
-                    { backgroundColor: active ? '#FFFFFF' : item.brandColor },
-                  ]}
-                />
-                <Text style={[styles.storePillText, active && styles.storePillTextActive]}>
-                  {item.displayName}
-                  {count > 0 ? ` (${count})` : ''}
-                </Text>
+                <StoreIcon store={item.id} size={26} />
+                {count > 0 ? (
+                  <View style={styles.countBadge}>
+                    <Text style={styles.countBadgeText}>{count}</Text>
+                  </View>
+                ) : null}
               </Pressable>
             );
           })}
@@ -248,43 +285,25 @@ export default function BrowserScreen() {
             style={[styles.iconBtn, !activeTab.canGoBack && styles.iconDisabled]}
             disabled={!activeTab.canGoBack}
             onPress={() => webViewRefs.current[activeStore]?.goBack()}
+            accessibilityLabel="Geri"
           >
             <Ionicons name="chevron-back" size={20} color={colors.text} />
           </Pressable>
           <Pressable
-            style={[styles.iconBtn, !activeTab.canGoForward && styles.iconDisabled]}
-            disabled={!activeTab.canGoForward}
-            onPress={() => webViewRefs.current[activeStore]?.goForward()}
-          >
-            <Ionicons name="chevron-forward" size={20} color={colors.text} />
-          </Pressable>
-          <Pressable
             style={styles.iconBtn}
             onPress={() => webViewRefs.current[activeStore]?.reload()}
+            accessibilityLabel="Yenile"
           >
             <Ionicons name="refresh" size={18} color={colors.text} />
           </Pressable>
           <Pressable
-            style={styles.cartShortcutBtn}
+            style={[styles.cartIconBtn, { backgroundColor: adapter.meta.brandBg }]}
             onPress={() => navigateTo(activeStore, adapter.meta.cartUrl)}
+            accessibilityLabel="Sepetim"
           >
-            <Ionicons name="cart-outline" size={16} color={adapter.meta.brandColor} />
-            <Text style={[styles.cartShortcutText, { color: adapter.meta.brandColor }]}>
-              Sepetim
-            </Text>
+            <Ionicons name="cart-outline" size={19} color={adapter.meta.brandColor} />
           </Pressable>
         </View>
-      </View>
-
-      <View style={styles.urlBar}>
-        <Ionicons
-          name={activeTab.loading ? 'hourglass-outline' : 'lock-closed-outline'}
-          size={13}
-          color={colors.textMuted}
-        />
-        <Text style={styles.urlText} numberOfLines={1}>
-          {activeTab.url}
-        </Text>
       </View>
 
       <View style={styles.progressTrack}>
@@ -481,39 +500,45 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     backgroundColor: colors.surface,
     paddingHorizontal: 12,
-    paddingTop: 10,
     paddingBottom: 8,
-    gap: 8,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
   storeSwitcher: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
   },
-  storePill: {
-    flex: 1,
-    flexDirection: 'row',
-    gap: 6,
-    paddingVertical: 7,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surfaceMuted,
+  storeIconBtn: {
+    position: 'relative',
+    padding: 4,
+    borderRadius: 11,
+    borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  storeIconBtnInactive: {
+    opacity: 0.55,
+  },
+  countBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 16,
+    height: 16,
+    paddingHorizontal: 3,
+    borderRadius: 8,
+    backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  liveDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-  },
-  storePillText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: colors.textSecondary,
-  },
-  storePillTextActive: {
+  countBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
     color: '#FFFFFF',
   },
   navControls: {
@@ -532,35 +557,15 @@ const styles = StyleSheet.create({
   iconDisabled: {
     opacity: 0.35,
   },
-  cartShortcutBtn: {
-    marginLeft: 'auto',
-    flexDirection: 'row',
+  cartIconBtn: {
+    width: 36,
+    height: 34,
+    borderRadius: radius.sm,
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surfaceMuted,
-  },
-  cartShortcutText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  urlBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    backgroundColor: colors.surfaceMuted,
-  },
-  urlText: {
-    flex: 1,
-    fontSize: 11,
-    color: colors.textSecondary,
+    justifyContent: 'center',
   },
   progressTrack: {
-    height: 2.5,
+    height: 2,
     backgroundColor: colors.surfaceMuted,
     overflow: 'hidden',
   },
