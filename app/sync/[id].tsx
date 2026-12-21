@@ -107,6 +107,8 @@ export default function SyncCartScreen() {
   const lastExecutedSeqRef = useRef<number>(-1);
   const lastNavigatedSeqRef = useRef<number>(-1);
   const domFallbackSeqRef = useRef<number>(-1);
+  const fastAddInFlightSeqRef = useRef<number>(-1);
+  const domAddStartedSeqRef = useRef<number>(-1);
   const usedFastAddRef = useRef<boolean>(false);
 
   const adapter = cart ? getStoreAdapter(cart.store) : null;
@@ -167,12 +169,13 @@ export default function SyncCartScreen() {
 
       if (canFastAdd && adapter.buildFastAddToCartScript) {
         lastExecutedSeqRef.current = state.actionSeq;
+        fastAddInFlightSeqRef.current = state.actionSeq;
         usedFastAddRef.current = true;
         appendLog(`FAST_ADD item=${currentItem.productId ?? currentItem.id} qty=${currentItem.quantity}`);
         const fastScript = adapter.buildFastAddToCartScript(currentItem);
         const timer = setTimeout(() => {
           webViewRef.current?.injectJavaScript(fastScript);
-        }, 180);
+        }, 50);
         return () => clearTimeout(timer);
       }
 
@@ -264,6 +267,9 @@ export default function SyncCartScreen() {
     } else if (state.phase === 'adding_items' && !adapter.isCartPageUrl(url)) {
       const currentItem = state.items[state.currentItemIndex];
       if (!currentItem) return;
+      // Never inject a second DOM add_to_cart script for the same actionSeq
+      if (domAddStartedSeqRef.current === state.actionSeq) return;
+      domAddStartedSeqRef.current = state.actionSeq;
       webViewRef.current?.injectJavaScript(adapter.buildAddToCartScript(currentItem));
     } else if (state.phase === 'verifying_cart' && adapter.isCartPageUrl(url)) {
       dispatch({ type: 'VERIFICATION_LOADED' });
@@ -282,9 +288,30 @@ export default function SyncCartScreen() {
       return;
     }
 
-    const delays = [3500, 7000, 10500, 14500];
+    const delays =
+      state.phase === 'checking_auth'
+        ? [1200, 3000, 6000, 10000]
+        : state.phase === 'adding_items'
+          ? [4500, 9000, 14000]
+          : [3500, 7000, 10500, 14500];
     const timers = delays.map((ms) =>
       setTimeout(() => {
+        // Don't interrupt an active fast API add unless it stalled > 4.5s
+        if (
+          state.phase === 'adding_items' &&
+          fastAddInFlightSeqRef.current === state.actionSeq &&
+          domFallbackSeqRef.current !== state.actionSeq
+        ) {
+          const currentItem = state.items[state.currentItemIndex];
+          if (currentItem) {
+            appendLog(`WATCHDOG ${ms}ms fast_add stalled -> DOM`);
+            domFallbackSeqRef.current = state.actionSeq;
+            fastAddInFlightSeqRef.current = -1;
+            lastExecutedSeqRef.current = -1;
+            navigateWebView(currentItem.productUrl);
+          }
+          return;
+        }
         appendLog(`WATCHDOG ${ms}ms phase=${state.phase} url=${currentUrlRef.current || '-'}`);
         runCurrentPhaseScript(currentUrlRef.current);
       }, ms)
@@ -363,6 +390,7 @@ export default function SyncCartScreen() {
         });
         break;
       case 'add_to_cart_result':
+        fastAddInFlightSeqRef.current = -1;
         appendLog(
           `MSG add_to_cart ok=${msg.success} allQty=${Boolean(msg.addedAllQuantity)} variant=${Boolean(msg.needsVariantSelection)} challenge=${Boolean(msg.challengeDetected)}${msg.message ? ` msg=${msg.message}` : ''}`
         );
@@ -376,6 +404,9 @@ export default function SyncCartScreen() {
         });
         break;
       case 'fast_add_fallback': {
+        // Ignore duplicate/stale fallback messages for an already-handled seq
+        if (fastAddInFlightSeqRef.current !== state.actionSeq) break;
+        fastAddInFlightSeqRef.current = -1;
         const currentItem = state.items[state.currentItemIndex];
         appendLog(`FAST_ADD_FALLBACK reason=${msg.reason ?? 'unknown'} -> DOM`);
         if (state.phase === 'adding_items' && currentItem) {

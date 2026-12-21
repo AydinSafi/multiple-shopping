@@ -672,37 +672,34 @@ export const trendyolAdapter: StoreAdapter = {
         })
         .then(function (data) {
           var root = (data && data.result) ? data.result : data;
+          var ml = (root && root.merchantListing) ? root.merchantListing : null;
+          var winner = (ml && ml.winnerVariant) || (root && root.winnerVariant) || null;
           var desiredVariant = __norm(seed.variantLabel || '');
-          var chosenVariant = null;
-          var variants = (root && Array.isArray(root.variants)) ? root.variants : [];
+          var variants =
+            (ml && Array.isArray(ml.variants) && ml.variants.length > 0)
+              ? ml.variants
+              : (root && Array.isArray(root.variants))
+                ? root.variants
+                : [];
+
+          var matchedVariant = null;
           if (desiredVariant && variants.length > 0) {
             for (var i = 0; i < variants.length; i++) {
               var v = variants[i];
-              var vVal = __norm((v && (v.attributeValue || v.value || v.name)) || '');
+              var vVal = __norm((v && (v.value || v.beautifiedValue || v.attributeValue || v.name)) || '');
               if (vVal && (vVal === desiredVariant || desiredVariant.indexOf(vVal) >= 0) && v.inStock !== false) {
-                chosenVariant = v;
+                matchedVariant = v;
                 break;
               }
             }
           }
-          if (!chosenVariant && root && root.winnerVariant) {
-            chosenVariant = root.winnerVariant;
-          }
-          if (!chosenVariant && variants.length === 1) {
-            chosenVariant = variants[0];
-          }
 
-          var resolvedListing =
-            listingId ||
-            (chosenVariant && chosenVariant.listingId) ||
-            (root && root.winnerVariant && root.winnerVariant.listingId) ||
-            null;
           var resolvedMerchant = isFinite(merchantId) && merchantId > 0
             ? merchantId
             : parseInt(
                 String(
-                  (chosenVariant && chosenVariant.merchantId) ||
-                  (root && root.merchantListing && root.merchantListing.merchant && root.merchantListing.merchant.id) ||
+                  (matchedVariant && matchedVariant.merchantId) ||
+                  (ml && ml.merchant && ml.merchant.id) ||
                   (root && root.merchant && root.merchant.id) ||
                   ''
                 ),
@@ -712,12 +709,44 @@ export const trendyolAdapter: StoreAdapter = {
             (isFinite(campaignId) && campaignId > 0 ? campaignId : null) ||
             parseInt(
               String(
-                (root && root.merchantListing && root.merchantListing.campaign && root.merchantListing.campaign.id) ||
+                (ml && ml.campaign && ml.campaign.id) ||
                 (root && root.campaign && root.campaign.id) ||
-                61
+                defaultCampaignId
               ),
               10
             );
+
+          // If a specific variant matched with a different itemNumber than winnerVariant,
+          // fetch that exact itemNumber to obtain its listingId.
+          if (
+            !listingId &&
+            matchedVariant &&
+            matchedVariant.itemNumber &&
+            (!winner || String(winner.itemNumber) !== String(matchedVariant.itemNumber))
+          ) {
+            return fetch(
+              detailUrl + '?contentId=' + contentId + '&itemNumber=' + matchedVariant.itemNumber + '&channelId=1',
+              { method: 'GET', credentials: 'include', headers: { Accept: 'application/json' } }
+            )
+              .then(function (r2) { return r2.ok ? r2.json() : null; })
+              .then(function (d2) {
+                var r2Root = (d2 && d2.result) ? d2.result : d2;
+                var r2Ml = r2Root && r2Root.merchantListing;
+                var r2Winner = (r2Ml && r2Ml.winnerVariant) || (r2Root && r2Root.winnerVariant) || winner;
+                var finalListing =
+                  (r2Winner && r2Winner.listingId) ||
+                  (matchedVariant && matchedVariant.listingId) ||
+                  (winner && winner.listingId) ||
+                  null;
+                doPost(resolvedMerchant, finalListing, resolvedCampaign);
+              });
+          }
+
+          var resolvedListing =
+            listingId ||
+            (matchedVariant && matchedVariant.listingId) ||
+            (winner && winner.listingId) ||
+            null;
 
           doPost(resolvedMerchant, resolvedListing, resolvedCampaign);
         })
