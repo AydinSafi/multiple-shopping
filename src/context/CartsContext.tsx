@@ -22,6 +22,7 @@ interface CartsContextValue {
     items?: NewCartItemInput[];
   }) => Promise<SavedCart>;
   renameCart: (id: string, name: string, emoji?: string) => Promise<SavedCart | null>;
+  togglePinCart: (id: string) => Promise<SavedCart | null>;
   replaceCartItems: (id: string, items: NewCartItemInput[]) => Promise<SavedCart | null>;
   deleteCart: (id: string) => Promise<void>;
   duplicateCart: (id: string) => Promise<SavedCart | null>;
@@ -102,6 +103,12 @@ export function CartsProvider({ children }: { children: React.ReactNode }) {
     return updated;
   }, []);
 
+  const togglePinCart = useCallback(async (id: string) => {
+    const updated = await defaultRepository.togglePinCart(id);
+    setCarts(await defaultRepository.listCarts());
+    return updated;
+  }, []);
+
   const replaceCartItems = useCallback(async (id: string, items: NewCartItemInput[]) => {
     const updated = await defaultRepository.replaceCartItems(id, items);
     setCarts(await defaultRepository.listCarts());
@@ -174,6 +181,7 @@ export function CartsProvider({ children }: { children: React.ReactNode }) {
       refresh,
       createCart,
       renameCart,
+      togglePinCart,
       replaceCartItems,
       deleteCart,
       duplicateCart,
@@ -195,6 +203,7 @@ export function CartsProvider({ children }: { children: React.ReactNode }) {
       refresh,
       createCart,
       renameCart,
+      togglePinCart,
       replaceCartItems,
       deleteCart,
       duplicateCart,

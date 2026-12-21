@@ -41,9 +41,11 @@ function isSameProduct(a: CartItem, b: NewCartItemInput): boolean {
 }
 
 function sortCarts(carts: SavedCart[]): SavedCart[] {
-  return [...carts].sort(
-    (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
-  );
+  return [...carts].sort((a, b) => {
+    const pinDiff = (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0);
+    if (pinDiff !== 0) return pinDiff;
+    return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+  });
 }
 
 function mergeItems(existing: CartItem[], incoming: NewCartItemInput[], now: string): CartItem[] {
@@ -102,6 +104,19 @@ export class CartRepository {
   async listCarts(): Promise<SavedCart[]> {
     const carts = await this.readCarts();
     return sortCarts(carts);
+  }
+
+  async togglePinCart(id: string): Promise<SavedCart | null> {
+    const carts = await this.readCarts();
+    const idx = carts.findIndex((c) => c.id === id);
+    if (idx < 0) return null;
+    const updated: SavedCart = {
+      ...carts[idx],
+      isPinned: !carts[idx].isPinned,
+    };
+    carts[idx] = updated;
+    await this.writeCarts(carts);
+    return updated;
   }
 
   async getCart(id: string): Promise<SavedCart | null> {

@@ -107,4 +107,27 @@ describe('CartRepository', () => {
     const loaded = await repoB.listCarts();
     expect(loaded).toHaveLength(2);
   });
+
+  it('pins favorite carts to the top of the list and persists pin state', async () => {
+    const repo = createRepo();
+    const first = await repo.createCart({ name: 'İlk Sepet', store: 'trendyol' });
+    await new Promise((r) => setTimeout(r, 10));
+    const second = await repo.createCart({ name: 'Son Sepet', store: 'trendyol' });
+
+    // Before pinning, newer cart is first
+    let list = await repo.listCarts();
+    expect(list[0].id).toBe(second.id);
+
+    // Pin older cart -> moves to the very top
+    await repo.togglePinCart(first.id);
+    list = await repo.listCarts();
+    expect(list[0].id).toBe(first.id);
+    expect(list[0].isPinned).toBe(true);
+
+    // Unpin -> returns to updatedAt order
+    await repo.togglePinCart(first.id);
+    list = await repo.listCarts();
+    expect(list[0].id).toBe(second.id);
+    expect(list[1].isPinned).toBe(false);
+  });
 });

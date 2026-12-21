@@ -31,7 +31,8 @@ type FilterValue = 'all' | StoreId;
 
 export default function CartsHomeScreen() {
   const insets = useSafeAreaInsets();
-  const { carts, loading, createCart, pendingSharedUrl, setPendingSharedUrl } = useCarts();
+  const { carts, loading, createCart, togglePinCart, pendingSharedUrl, setPendingSharedUrl } =
+    useCarts();
   const [filter, setFilter] = useState<FilterValue>('all');
   const [showCreate, setShowCreate] = useState(false);
   const [showAddLink, setShowAddLink] = useState(false);
@@ -83,7 +84,11 @@ export default function CartsHomeScreen() {
 
     return (
       <Pressable
-        style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
+        style={({ pressed }) => [
+          styles.card,
+          item.isPinned && styles.cardPinned,
+          pressed && styles.cardPressed,
+        ]}
         onPress={() => router.push(`/cart/${item.id}`)}
       >
         <View style={styles.cardHeader}>
@@ -99,7 +104,24 @@ export default function CartsHomeScreen() {
               </Text>
             </View>
           </View>
-          <StoreBadge store={item.store} compact />
+          <View style={styles.cardHeaderRight}>
+            <Pressable
+              style={styles.pinBtn}
+              hitSlop={8}
+              onPress={(e) => {
+                e.stopPropagation();
+                void togglePinCart(item.id);
+              }}
+              accessibilityLabel={item.isPinned ? 'Favoriden çıkar' : 'En üste sabitle'}
+            >
+              <Ionicons
+                name={item.isPinned ? 'star' : 'star-outline'}
+                size={19}
+                color={item.isPinned ? '#F59E0B' : colors.textMuted}
+              />
+            </Pressable>
+            <StoreBadge store={item.store} compact />
+          </View>
         </View>
 
         {previewItems.length > 0 ? (
@@ -421,8 +443,20 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
+  cardPinned: {
+    borderColor: '#F59E0B88',
+    backgroundColor: '#FFFDF7',
+  },
   cardPressed: {
     opacity: 0.92,
+  },
+  cardHeaderRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  pinBtn: {
+    padding: 2,
   },
   cardHeader: {
     flexDirection: 'row',

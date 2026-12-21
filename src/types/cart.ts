@@ -28,6 +28,7 @@ export interface SavedCart {
   store: StoreId;
   emoji?: string;
   notes?: string;
+  isPinned?: boolean;
   items: CartItem[];
   createdAt: string;
   updatedAt: string;
