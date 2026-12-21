@@ -155,6 +155,15 @@ export const amazonAdapter: StoreAdapter = {
           if (isFinite(parsedQty) && parsedQty > 0) qty = parsedQty;
         }
 
+        var merchantName = null;
+        var rowText = (row.innerText || row.textContent || '').replace(/\\s+/g, ' ');
+        var sellerMatch = rowText.match(/Satıcı\\s*:\\s*([^\\n|•]{2,60})/i);
+        if (sellerMatch && sellerMatch[1]) {
+          merchantName = sellerMatch[1].trim();
+        } else if (/Amazon\\.com\\.tr/i.test(rowText)) {
+          merchantName = 'Amazon.com.tr';
+        }
+
         var itemKey = row.getAttribute('data-itemid') || asin || href;
         if (seen[itemKey]) return;
         seen[itemKey] = true;
@@ -163,6 +172,7 @@ export const amazonAdapter: StoreAdapter = {
           productUrl: asin ? ('https://www.amazon.com.tr/dp/' + asin) : href,
           productId: asin || null,
           merchantId: null,
+          merchantName: merchantName,
           variantLabel: null,
           title: title,
           imageUrl: imageUrl,

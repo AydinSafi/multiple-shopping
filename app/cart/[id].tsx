@@ -31,6 +31,7 @@ import {
   getCartEstimatedTotal,
   getCartSavedPriceComparison,
   getCartTotalQuantity,
+  hasMerchantChanged,
 } from '@/utils/format';
 
 export default function CartDetailScreen() {
@@ -43,6 +44,7 @@ export default function CartDetailScreen() {
     deleteCart,
     updateItemQuantity,
     removeItem,
+    toggleItemAllowDifferentMerchant,
     refreshCartPrices,
     refreshingCartIds,
   } = useCarts();
@@ -165,6 +167,12 @@ export default function CartDetailScreen() {
       item.priceValue > 0 &&
       Math.abs(item.priceValue - item.savedPriceValue) >= 1;
     const itemDiff = hasSavedDelta ? item.priceValue! - item.savedPriceValue! : 0;
+    const merchantChanged = hasMerchantChanged(item);
+    const originalMerchantLabel =
+      item.merchantName?.trim() || (item.merchantId ? `Satıcı #${item.merchantId}` : null);
+    const newMerchantLabel =
+      item.currentMerchantName?.trim() ||
+      (item.currentMerchantId ? `Satıcı #${item.currentMerchantId}` : null);
 
     return (
       <View style={styles.itemCard}>
@@ -185,6 +193,26 @@ export default function CartDetailScreen() {
           <Text style={styles.itemTitle} numberOfLines={2}>
             {item.title}
           </Text>
+          {merchantChanged ? (
+            <View style={styles.merchantChangedRow}>
+              {originalMerchantLabel ? (
+                <Text style={styles.merchantStrikeText} numberOfLines={1}>
+                  {originalMerchantLabel}
+                </Text>
+              ) : null}
+              {newMerchantLabel ? (
+                <View style={styles.merchantChangedPill}>
+                  <Text style={styles.merchantChangedPillText} numberOfLines={1}>
+                    Yeni satıcı: {newMerchantLabel}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          ) : item.merchantName ? (
+            <Text style={styles.merchantText} numberOfLines={1}>
+              Satıcı: {item.merchantName}
+            </Text>
+          ) : null}
           <View style={styles.itemMetaRow}>
             {item.variantLabel ? (
               <Text style={styles.variantPill}>{item.variantLabel}</Text>
@@ -226,24 +254,44 @@ export default function CartDetailScreen() {
           ) : null}
 
           <View style={styles.itemControls}>
-            <View style={styles.stepper}>
+            <View style={styles.itemControlsLeft}>
+              <View style={styles.stepper}>
+                <Pressable
+                  style={[styles.stepBtn, item.quantity <= 1 && styles.stepBtnDisabled]}
+                  disabled={item.quantity <= 1}
+                  onPress={() => updateItemQuantity(cart.id, item.id, item.quantity - 1)}
+                >
+                  <Ionicons
+                    name="remove"
+                    size={16}
+                    color={item.quantity <= 1 ? colors.textMuted : colors.text}
+                  />
+                </Pressable>
+                <Text style={styles.qtyText}>{item.quantity}</Text>
+                <Pressable
+                  style={styles.stepBtn}
+                  onPress={() => updateItemQuantity(cart.id, item.id, item.quantity + 1)}
+                >
+                  <Ionicons name="add" size={16} color={colors.text} />
+                </Pressable>
+              </View>
+
               <Pressable
-                style={[styles.stepBtn, item.quantity <= 1 && styles.stepBtnDisabled]}
-                disabled={item.quantity <= 1}
-                onPress={() => updateItemQuantity(cart.id, item.id, item.quantity - 1)}
+                style={[
+                  styles.merchantPrefChip,
+                  item.allowDifferentMerchant && styles.merchantPrefChipAllowed,
+                ]}
+                onPress={() => void toggleItemAllowDifferentMerchant(cart.id, item.id)}
+                hitSlop={4}
               >
-                <Ionicons
-                  name="remove"
-                  size={16}
-                  color={item.quantity <= 1 ? colors.textMuted : colors.text}
-                />
-              </Pressable>
-              <Text style={styles.qtyText}>{item.quantity}</Text>
-              <Pressable
-                style={styles.stepBtn}
-                onPress={() => updateItemQuantity(cart.id, item.id, item.quantity + 1)}
-              >
-                <Ionicons name="add" size={16} color={colors.text} />
+                <Text
+                  style={[
+                    styles.merchantPrefChipText,
+                    item.allowDifferentMerchant && styles.merchantPrefChipTextAllowed,
+                  ]}
+                >
+                  {item.allowDifferentMerchant ? 'Farklı satıcı açık' : 'Satıcı sabit 🔒'}
+                </Text>
               </Pressable>
             </View>
 
@@ -579,6 +627,34 @@ const styles = StyleSheet.create({
     color: colors.text,
     lineHeight: 19,
   },
+  merchantText: {
+    fontSize: 12,
+    color: colors.textSecondary,
+  },
+  merchantChangedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  merchantStrikeText: {
+    fontSize: 11,
+    color: colors.textMuted,
+    textDecorationLine: 'line-through',
+  },
+  merchantChangedPill: {
+    backgroundColor: '#FEF3C7',
+    borderColor: '#F59E0B',
+    borderWidth: 1,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+  },
+  merchantChangedPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#B45309',
+  },
   itemMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -649,7 +725,35 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
     marginTop: 2,
+  },
+  itemControlsLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+    flex: 1,
+  },
+  merchantPrefChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.background,
+  },
+  merchantPrefChipAllowed: {
+    borderColor: colors.primary,
+    backgroundColor: colors.surfaceMuted,
+  },
+  merchantPrefChipText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  merchantPrefChipTextAllowed: {
+    color: colors.primary,
   },
   stepper: {
     flexDirection: 'row',

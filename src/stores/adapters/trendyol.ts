@@ -284,6 +284,7 @@ export const trendyolAdapter: StoreAdapter = {
               productUrl: fullUrl,
               productId: String(it.productContentId),
               merchantId: (it.merchant && it.merchant.id) ? String(it.merchant.id) : null,
+              merchantName: (it.merchant && it.merchant.name) ? String(it.merchant.name).trim() : null,
               listingId: it.listingId ? String(it.listingId) : null,
               campaignId: (it.campaign && typeof it.campaign.id === 'number') ? it.campaign.id : null,
               variantLabel: variantLabel,
@@ -706,6 +707,7 @@ export const trendyolAdapter: StoreAdapter = {
       productUrl: item.productUrl,
       productId: item.productId,
       merchantId: item.merchantId ?? null,
+      allowDifferentMerchant: Boolean(item.allowDifferentMerchant),
       listingId: item.listingId ?? null,
       campaignId: item.campaignId ?? null,
       variantLabel: (item.variantLabel ?? '').trim(),
@@ -888,17 +890,51 @@ export const trendyolAdapter: StoreAdapter = {
             return;
           }
 
-          var resolvedMerchant = isFinite(merchantId) && merchantId > 0
-            ? merchantId
-            : parseInt(
-                String(
-                  (matchedVariant && matchedVariant.merchantId) ||
-                  (ml && ml.merchant && ml.merchant.id) ||
-                  (root && root.merchant && root.merchant.id) ||
-                  ''
-                ),
-                10
-              );
+          var resolvedDetailMerchantId =
+            (ml && ml.merchant && ml.merchant.id)
+              ? String(ml.merchant.id)
+              : (root && root.merchant && root.merchant.id)
+                ? String(root.merchant.id)
+                : null;
+          var resolvedDetailMerchantName =
+            (ml && ml.merchant && ml.merchant.name)
+              ? String(ml.merchant.name).trim()
+              : (root && root.merchant && root.merchant.name)
+                ? String(root.merchant.name).trim()
+                : null;
+
+          if (
+            seed.merchantId &&
+            resolvedDetailMerchantId &&
+            String(resolvedDetailMerchantId) !== String(seed.merchantId) &&
+            !seed.allowDifferentMerchant
+          ) {
+            __post({
+              type: 'add_to_cart_result',
+              success: false,
+              message:
+                'Kayıtlı satıcı değişmiş (' +
+                (resolvedDetailMerchantName || resolvedDetailMerchantId) +
+                '). Farklı satıcı izni kapalı.'
+            });
+            return;
+          }
+
+          var detailMerchantInt = parseInt(
+            String(
+              (matchedVariant && matchedVariant.merchantId) ||
+              (ml && ml.merchant && ml.merchant.id) ||
+              (root && root.merchant && root.merchant.id) ||
+              ''
+            ),
+            10
+          );
+          var resolvedMerchant =
+            seed.allowDifferentMerchant && isFinite(detailMerchantInt) && detailMerchantInt > 0
+              ? detailMerchantInt
+              : isFinite(merchantId) && merchantId > 0
+                ? merchantId
+                : detailMerchantInt;
           var resolvedCampaign =
             (isFinite(campaignId) && campaignId > 0 ? campaignId : null) ||
             parseInt(

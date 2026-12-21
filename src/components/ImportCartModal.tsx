@@ -36,8 +36,9 @@ export function ImportCartModal({
   onSaved,
 }: ImportCartModalProps) {
   const insets = useSafeAreaInsets();
-  const { carts, createCart, replaceCartItems, addItemsToCart } = useCarts();
+  const { carts, settings, createCart, replaceCartItems, addItemsToCart } = useCarts();
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set());
+  const [allowDiffByIndex, setAllowDiffByIndex] = useState<Record<number, boolean>>({});
   const [targetCartId, setTargetCartId] = useState<string>('__new__');
   const [updateMode, setUpdateMode] = useState<'replace' | 'append'>('replace');
   const [newName, setNewName] = useState('');
@@ -48,12 +49,17 @@ export function ImportCartModal({
   useEffect(() => {
     if (visible) {
       setSelectedIndices(new Set(items.map((_, i) => i)));
+      const initialAllow: Record<number, boolean> = {};
+      items.forEach((_, i) => {
+        initialAllow[i] = settings.allowDifferentMerchant;
+      });
+      setAllowDiffByIndex(initialAllow);
       setTargetCartId('__new__');
       setUpdateMode('replace');
       const storeLabel = getStoreAdapter(store).meta.displayName;
       setNewName(`${storeLabel} Sepetim`);
     }
-  }, [visible, items, store]);
+  }, [visible, items, store, settings.allowDifferentMerchant]);
 
   const allSelected = items.length > 0 && selectedIndices.size === items.length;
 
@@ -74,16 +80,27 @@ export function ImportCartModal({
     });
   };
 
+  const toggleAllowDiff = (idx: number) => {
+    setAllowDiffByIndex((prev) => ({
+      ...prev,
+      [idx]: !Boolean(prev[idx]),
+    }));
+  };
+
   const handleSave = async () => {
-    const chosen = items.filter((_, i) => selectedIndices.has(i));
-    if (chosen.length === 0 || saving) return;
+    const chosenWithIdx = items
+      .map((item, idx) => ({ item, idx }))
+      .filter(({ idx }) => selectedIndices.has(idx));
+    if (chosenWithIdx.length === 0 || saving) return;
     setSaving(true);
     try {
-      const payloads = chosen.map((item) => ({
+      const payloads = chosenWithIdx.map(({ item, idx }) => ({
         store,
         productUrl: item.productUrl,
         productId: item.productId,
         merchantId: item.merchantId ?? null,
+        merchantName: item.merchantName ?? null,
+        allowDifferentMerchant: Boolean(allowDiffByIndex[idx]),
         listingId: item.listingId ?? null,
         campaignId: item.campaignId ?? null,
         variantLabel: item.variantLabel ?? null,
@@ -151,6 +168,7 @@ export function ImportCartModal({
 
             {items.map((item, idx) => {
               const checked = selectedIndices.has(idx);
+              const allowDiff = Boolean(allowDiffByIndex[idx]);
               return (
                 <Pressable
                   key={`${item.productId ?? item.productUrl}-${idx}`}
@@ -179,6 +197,11 @@ export function ImportCartModal({
                     <Text style={styles.itemTitle} numberOfLines={2}>
                       {item.title}
                     </Text>
+                    {item.merchantName ? (
+                      <Text style={styles.itemMerchant} numberOfLines={1}>
+                        Satıcı: {item.merchantName}
+                      </Text>
+                    ) : null}
                     <View style={styles.itemMeta}>
                       {item.priceText ? (
                         <Text style={styles.itemPrice}>{item.priceText}</Text>
@@ -188,6 +211,26 @@ export function ImportCartModal({
                       ) : null}
                       <Text style={styles.itemQty}>x{item.quantity}</Text>
                     </View>
+                    <Pressable
+                      style={[
+                        styles.merchantChip,
+                        allowDiff && styles.merchantChipAllowed,
+                      ]}
+                      onPress={(e) => {
+                        e.stopPropagation();
+                        toggleAllowDiff(idx);
+                      }}
+                      hitSlop={4}
+                    >
+                      <Text
+                        style={[
+                          styles.merchantChipText,
+                          allowDiff && styles.merchantChipTextAllowed,
+                        ]}
+                      >
+                        {allowDiff ? 'Farklı satıcı olabilir' : 'Satıcı sabit'}
+                      </Text>
+                    </Pressable>
                   </View>
                 </Pressable>
               );
@@ -371,6 +414,32 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: colors.text,
+  },
+  itemMerchant: {
+    fontSize: 11,
+    color: colors.textSecondary,
+  },
+  merchantChip: {
+    alignSelf: 'flex-start',
+    marginTop: 2,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  merchantChipAllowed: {
+    borderColor: colors.primary,
+    backgroundColor: colors.surfaceMuted,
+  },
+  merchantChipText: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  merchantChipTextAllowed: {
+    color: colors.primary,
   },
   itemMeta: {
     flexDirection: 'row',

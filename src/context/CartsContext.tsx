@@ -43,6 +43,10 @@ interface CartsContextValue {
     quantity: number
   ) => Promise<SavedCart | null>;
   removeItem: (cartId: string, itemId: string) => Promise<SavedCart | null>;
+  toggleItemAllowDifferentMerchant: (
+    cartId: string,
+    itemId: string
+  ) => Promise<SavedCart | null>;
   markCartSynced: (cartId: string) => Promise<SavedCart | null>;
   refreshCartPrices: (
     cartId: string,
@@ -169,6 +173,12 @@ export function CartsProvider({ children }: { children: React.ReactNode }) {
     return updated;
   }, []);
 
+  const toggleItemAllowDifferentMerchant = useCallback(async (cartId: string, itemId: string) => {
+    const updated = await defaultRepository.toggleItemAllowDifferentMerchant(cartId, itemId);
+    setCarts(await defaultRepository.listCarts());
+    return updated;
+  }, []);
+
   const markCartSynced = useCallback(async (cartId: string) => {
     const updated = await defaultRepository.markCartSynced(cartId);
     setCarts(await defaultRepository.listCarts());
@@ -205,6 +215,8 @@ export function CartsProvider({ children }: { children: React.ReactNode }) {
             priceValue: res.priceValue,
             priceText: res.priceText,
             inStock: res.inStock,
+            currentMerchantId: res.merchantId ?? null,
+            currentMerchantName: res.merchantName ?? null,
             checkedAt,
           };
         }
@@ -259,6 +271,7 @@ export function CartsProvider({ children }: { children: React.ReactNode }) {
       addItemsToCart,
       updateItemQuantity,
       removeItem,
+      toggleItemAllowDifferentMerchant,
       markCartSynced,
       refreshCartPrices,
       refreshingCartIds,
@@ -283,6 +296,7 @@ export function CartsProvider({ children }: { children: React.ReactNode }) {
       addItemsToCart,
       updateItemQuantity,
       removeItem,
+      toggleItemAllowDifferentMerchant,
       markCartSynced,
       refreshCartPrices,
       refreshingCartIds,

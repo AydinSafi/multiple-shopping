@@ -214,10 +214,12 @@ export const hepsiburadaAdapter: StoreAdapter = {
               (typeof rawPrice === 'number' && rawPrice > 0 ? rawPrice.toFixed(2).replace('.', ',') + ' TL' : null);
             var qty = Math.max(1, parseInt(String(it.quantity || 1), 10) || 1);
 
+            var rawMerchantName = it.merchantName || (it.merchant && it.merchant.name) || null;
             mapped.push({
               productUrl: fullUrl,
               productId: sku ? String(sku).toUpperCase() : null,
               merchantId: it.merchantId ? String(it.merchantId) : null,
+              merchantName: rawMerchantName ? String(rawMerchantName).trim() : null,
               listingId: listingId ? String(listingId) : null,
               variantLabel: it.variant ? String(it.variant).trim() : null,
               title: title,

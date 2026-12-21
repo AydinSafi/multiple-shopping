@@ -18,6 +18,10 @@ export interface CartItem {
   productUrl: string;
   productId: string | null;
   merchantId?: string | null;
+  merchantName?: string | null;
+  currentMerchantId?: string | null;
+  currentMerchantName?: string | null;
+  allowDifferentMerchant?: boolean;
   listingId?: string | null;
   campaignId?: number | null;
   variantId?: string | null;
@@ -53,11 +57,13 @@ export interface SavedCart {
 export interface AppSettings {
   syncMode: SyncReplaceMode;
   autoOpenStoreApp: boolean;
+  allowDifferentMerchant: boolean;
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   syncMode: 'replace',
   autoOpenStoreApp: false,
+  allowDifferentMerchant: false,
 };
 
 export interface CartExportPayload {

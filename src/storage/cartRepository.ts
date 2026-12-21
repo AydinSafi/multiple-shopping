@@ -54,6 +54,8 @@ export interface ItemPriceUpdate {
   priceValue?: number | null;
   priceText?: string | null;
   inStock?: boolean | null;
+  currentMerchantId?: string | null;
+  currentMerchantName?: string | null;
   checkedAt: string;
 }
 
@@ -83,6 +85,13 @@ function mergeItems(existing: CartItem[], incoming: NewCartItemInput[], now: str
           null,
         imageUrl: input.imageUrl ?? current.imageUrl,
         merchantId: input.merchantId ?? current.merchantId,
+        merchantName: input.merchantName ?? current.merchantName,
+        currentMerchantId: input.currentMerchantId ?? current.currentMerchantId,
+        currentMerchantName: input.currentMerchantName ?? current.currentMerchantName,
+        allowDifferentMerchant:
+          typeof input.allowDifferentMerchant === 'boolean'
+            ? input.allowDifferentMerchant
+            : current.allowDifferentMerchant,
         listingId: input.listingId ?? current.listingId,
         campaignId: input.campaignId ?? current.campaignId,
         variantId: input.variantId ?? current.variantId,
@@ -314,6 +323,32 @@ export class CartRepository {
     return this.updateItemQuantity(cartId, itemId, 0);
   }
 
+  async toggleItemAllowDifferentMerchant(
+    cartId: string,
+    itemId: string
+  ): Promise<SavedCart | null> {
+    return this.enqueueWrite(async () => {
+      const carts = await this.readCarts();
+      const idx = carts.findIndex((cart) => cart.id === cartId);
+      if (idx < 0) return null;
+
+      const nextItems = carts[idx].items.map((item) =>
+        item.id === itemId
+          ? { ...item, allowDifferentMerchant: !Boolean(item.allowDifferentMerchant) }
+          : item
+      );
+
+      const updated: SavedCart = {
+        ...carts[idx],
+        items: nextItems,
+        updatedAt: new Date().toISOString(),
+      };
+      carts[idx] = updated;
+      await this.writeCarts(carts);
+      return updated;
+    });
+  }
+
   async markCartSynced(cartId: string): Promise<SavedCart | null> {
     return this.enqueueWrite(async () => {
       const carts = await this.readCarts();
@@ -366,6 +401,22 @@ export class CartRepository {
         const hasNewPriceText =
           typeof upd.priceText === 'string' && upd.priceText.trim().length > 0;
 
+        const nextCurrentMerchantId =
+          typeof upd.currentMerchantId === 'string' && upd.currentMerchantId.trim().length > 0
+            ? upd.currentMerchantId.trim()
+            : null;
+        const nextCurrentMerchantName =
+          typeof upd.currentMerchantName === 'string' && upd.currentMerchantName.trim().length > 0
+            ? upd.currentMerchantName.trim()
+            : null;
+
+        const canBackfillMerchantName =
+          !item.merchantName &&
+          Boolean(nextCurrentMerchantName) &&
+          (!item.merchantId ||
+            !nextCurrentMerchantId ||
+            item.merchantId.trim() === nextCurrentMerchantId);
+
         return {
           ...item,
           savedPriceValue: nextSavedPriceValue,
@@ -373,6 +424,9 @@ export class CartRepository {
           priceValue: hasNewPrice ? upd.priceValue : item.priceValue,
           priceText: hasNewPriceText ? upd.priceText : item.priceText,
           inStock: typeof upd.inStock === 'boolean' ? upd.inStock : item.inStock,
+          merchantName: canBackfillMerchantName ? nextCurrentMerchantName : item.merchantName,
+          currentMerchantId: nextCurrentMerchantId ?? item.currentMerchantId,
+          currentMerchantName: nextCurrentMerchantName ?? item.currentMerchantName,
           priceCheckedAt: upd.checkedAt,
         };
       });
@@ -396,6 +450,7 @@ export class CartRepository {
       return {
         syncMode: parsed.syncMode === 'merge' ? 'merge' : 'replace',
         autoOpenStoreApp: Boolean(parsed.autoOpenStoreApp),
+        allowDifferentMerchant: Boolean(parsed.allowDifferentMerchant),
       };
     } catch {
       return { ...DEFAULT_APP_SETTINGS };
@@ -470,6 +525,15 @@ export class CartRepository {
             productUrl: item.productUrl,
             productId: typeof item.productId === 'string' ? item.productId : null,
             merchantId: typeof item.merchantId === 'string' ? item.merchantId : null,
+            merchantName: typeof item.merchantName === 'string' ? item.merchantName : null,
+            currentMerchantId:
+              typeof item.currentMerchantId === 'string' ? item.currentMerchantId : null,
+            currentMerchantName:
+              typeof item.currentMerchantName === 'string' ? item.currentMerchantName : null,
+            allowDifferentMerchant:
+              typeof item.allowDifferentMerchant === 'boolean'
+                ? item.allowDifferentMerchant
+                : undefined,
             listingId: typeof item.listingId === 'string' ? item.listingId : null,
             campaignId: typeof item.campaignId === 'number' ? item.campaignId : null,
             variantId: typeof item.variantId === 'string' ? item.variantId : null,

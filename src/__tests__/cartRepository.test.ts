@@ -1,17 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { CartRepository } from '../storage/cartRepository';
 import { createMemoryStorage } from '../storage/storageDriver';
+import { DEFAULT_APP_SETTINGS } from '../types/cart';
 
 function createRepo() {
   return new CartRepository(createMemoryStorage());
 }
 
 describe('CartRepository', () => {
-  it('defaults syncMode to replace', async () => {
+  it('defaults syncMode to replace and allowDifferentMerchant to false', async () => {
+    expect(DEFAULT_APP_SETTINGS.allowDifferentMerchant).toBe(false);
     const repo = createRepo();
     const settings = await repo.getSettings();
     expect(settings.syncMode).toBe('replace');
     expect(settings.autoOpenStoreApp).toBe(false);
+    expect(settings.allowDifferentMerchant).toBe(false);
   });
 
   it('creates carts and deduplicates identical products by incrementing quantity', async () => {
@@ -211,5 +214,44 @@ describe('CartRepository', () => {
     expect(imported.items[0].listingId).toBe('list-1');
     expect(imported.items[0].campaignId).toBe(61);
     expect(imported.items[0].variantId).toBe('var-xl');
+  });
+
+  it('toggles and persists per-item allowDifferentMerchant and preserves merchant fields across backup', async () => {
+    const repo = createRepo();
+    const cart = await repo.createCart({
+      name: 'Satıcı Kilidi Testi',
+      store: 'trendyol',
+      items: [
+        {
+          store: 'trendyol',
+          productUrl: 'https://www.trendyol.com/a/b-p-888',
+          productId: '888',
+          merchantId: '123',
+          merchantName: 'Altınyıldız Classics',
+          allowDifferentMerchant: false,
+          title: 'Ceket',
+          quantity: 1,
+        },
+      ],
+    });
+    const itemId = cart.items[0].id;
+    expect(cart.items[0].allowDifferentMerchant).toBe(false);
+
+    const toggledOn = await repo.toggleItemAllowDifferentMerchant(cart.id, itemId);
+    expect(toggledOn?.items[0].allowDifferentMerchant).toBe(true);
+
+    const reloaded = await repo.getCart(cart.id);
+    expect(reloaded?.items[0].allowDifferentMerchant).toBe(true);
+    expect(reloaded?.items[0].merchantName).toBe('Altınyıldız Classics');
+
+    const json = await repo.exportBackupJson();
+    const repoB = createRepo();
+    await repoB.importBackupJson(json);
+    const [imported] = await repoB.listCarts();
+    expect(imported.items[0].merchantName).toBe('Altınyıldız Classics');
+    expect(imported.items[0].allowDifferentMerchant).toBe(true);
+
+    const toggledOff = await repo.toggleItemAllowDifferentMerchant(cart.id, itemId);
+    expect(toggledOff?.items[0].allowDifferentMerchant).toBe(false);
   });
 });

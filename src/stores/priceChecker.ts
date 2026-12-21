@@ -10,7 +10,11 @@ export interface ItemLivePriceResult {
   priceValue?: number | null;
   priceText?: string | null;
   inStock?: boolean | null;
+  merchantId?: string | null;
+  merchantName?: string | null;
 }
+
+export type LivePriceResult = ItemLivePriceResult;
 
 export interface FetchPriceOptions {
   timeoutMs?: number;
@@ -173,7 +177,24 @@ async function fetchTrendyolLivePrice(
       }
     }
 
-    if (priceValue === null && inStock === null) {
+    const merchantObj =
+      merchantListing?.merchant && typeof merchantListing.merchant === 'object'
+        ? (merchantListing.merchant as Record<string, unknown>)
+        : result.merchant && typeof result.merchant === 'object'
+          ? (result.merchant as Record<string, unknown>)
+          : null;
+    const merchantId =
+      merchantObj &&
+      (typeof merchantObj.id === 'number' || typeof merchantObj.id === 'string') &&
+      String(merchantObj.id).trim().length > 0
+        ? String(merchantObj.id).trim()
+        : null;
+    const merchantName =
+      merchantObj && typeof merchantObj.name === 'string' && merchantObj.name.trim().length > 0
+        ? merchantObj.name.trim()
+        : null;
+
+    if (priceValue === null && inStock === null && !merchantId && !merchantName) {
       return null;
     }
 
@@ -181,6 +202,8 @@ async function fetchTrendyolLivePrice(
       priceValue,
       priceText,
       inStock,
+      ...(merchantId ? { merchantId } : {}),
+      ...(merchantName ? { merchantName } : {}),
     };
   } catch {
     return null;
@@ -249,6 +272,7 @@ async function fetchWatsonsLivePrice(
       priceValue,
       priceText,
       inStock,
+      merchantName: 'Watsons',
     };
   } catch {
     return null;

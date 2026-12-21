@@ -7,8 +7,9 @@ import {
   fetchItemLivePrice,
   isCartPriceStale,
 } from '../stores/priceChecker';
+import { trendyolAdapter } from '../stores/adapters/trendyol';
 import type { CartItem, SavedCart } from '../types/cart';
-import { getCartSavedPriceComparison } from '../utils/format';
+import { getCartSavedPriceComparison, hasMerchantChanged } from '../utils/format';
 
 function makeItem(overrides: Partial<CartItem> = {}): CartItem {
   return {
@@ -141,6 +142,7 @@ describe('priceChecker', () => {
       priceValue: 189.9,
       priceText: '189,90 TL',
       inStock: false,
+      merchantName: 'Watsons',
     });
   });
 
@@ -216,6 +218,51 @@ describe('priceChecker', () => {
     // Checked exactly 6 hours ago -> stale
     const sixHoursAgo = new Date(now - PRICE_CACHE_TTL_MS).toISOString();
     expect(isCartPriceStale(makeCart({ lastPriceCheckedAt: sixHoursAgo }), now)).toBe(true);
+  });
+
+  it('extracts merchantId and merchantName from Trendyol product-detail JSON', async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({
+        result: {
+          inStock: true,
+          merchantListing: {
+            merchant: {
+              id: 968,
+              name: 'Altınyıldız Classics',
+            },
+            winnerVariant: {
+              inStock: true,
+              price: {
+                sellingPrice: { value: 599.9, text: '599,90 TL' },
+              },
+            },
+          },
+        },
+      })
+    ) as unknown as typeof fetch;
+
+    const res = await fetchItemLivePrice(makeItem(), { fetchImpl: fetchMock });
+    expect(res).toEqual({
+      priceValue: 599.9,
+      priceText: '599,90 TL',
+      inStock: true,
+      merchantId: '968',
+      merchantName: 'Altınyıldız Classics',
+    });
+  });
+
+  it('includes merchant lock check and allowDifferentMerchant flag in trendyolAdapter.buildFastAddToCartScript', () => {
+    const lockedScript = trendyolAdapter.buildFastAddToCartScript!(
+      makeItem({ merchantId: '968', allowDifferentMerchant: false })
+    );
+    expect(lockedScript).toContain('"allowDifferentMerchant":false');
+    expect(lockedScript).toContain('Kayıtlı satıcı değişmiş');
+    expect(lockedScript).toContain('!seed.allowDifferentMerchant');
+
+    const allowedScript = trendyolAdapter.buildFastAddToCartScript!(
+      makeItem({ merchantId: '968', allowDifferentMerchant: true })
+    );
+    expect(allowedScript).toContain('"allowDifferentMerchant":true');
   });
 });
 
@@ -336,5 +383,89 @@ describe('CartRepository.applyCartPriceUpdates & getCartSavedPriceComparison', (
     expect(updated?.items[0].savedPriceValue).toBe(600);
     expect(updated?.items[0].savedPriceText).toBe('600,00 TL');
     expect(updated?.items[0].priceValue).toBe(720);
+  });
+
+  it('detects merchant changes with hasMerchantChanged and keeps original merchantName in applyCartPriceUpdates', async () => {
+    const repo = new CartRepository(createMemoryStorage());
+    const cart = await repo.createCart({
+      name: 'Satıcı Takibi',
+      store: 'trendyol',
+      items: [
+        {
+          store: 'trendyol',
+          productUrl: 'https://www.trendyol.com/m/gomlek-p-303',
+          productId: '303',
+          merchantId: '100',
+          merchantName: 'Altınyıldız Classics',
+          title: 'Gömlek',
+          priceValue: 400,
+          priceText: '400,00 TL',
+          quantity: 1,
+        },
+        {
+          store: 'trendyol',
+          productUrl: 'https://www.trendyol.com/m/pantolon-p-404',
+          productId: '404',
+          merchantId: '200',
+          merchantName: null,
+          title: 'Pantolon',
+          priceValue: 700,
+          priceText: '700,00 TL',
+          quantity: 1,
+        },
+      ],
+    });
+
+    const [shirt, pants] = cart.items;
+    expect(hasMerchantChanged(shirt)).toBe(false);
+
+    const checkedAt = '2026-12-21T16:00:00.000Z';
+    const updated = await repo.applyCartPriceUpdates(
+      cart.id,
+      {
+        [shirt.id]: {
+          priceValue: 420,
+          priceText: '420,00 TL',
+          inStock: true,
+          currentMerchantId: '999',
+          currentMerchantName: 'Farklı Mağaza',
+          checkedAt,
+        },
+        [pants.id]: {
+          priceValue: 700,
+          priceText: '700,00 TL',
+          inStock: true,
+          currentMerchantId: '200',
+          currentMerchantName: 'Mavi',
+          checkedAt,
+        },
+      },
+      checkedAt
+    );
+
+    const updatedShirt = updated!.items.find((i) => i.id === shirt.id)!;
+    const updatedPants = updated!.items.find((i) => i.id === pants.id)!;
+
+    // Original merchantName preserved while recording new currentMerchantName -> changed!
+    expect(updatedShirt.merchantName).toBe('Altınyıldız Classics');
+    expect(updatedShirt.currentMerchantId).toBe('999');
+    expect(updatedShirt.currentMerchantName).toBe('Farklı Mağaza');
+    expect(hasMerchantChanged(updatedShirt)).toBe(true);
+
+    // Null merchantName backfilled when merchantId matches -> unchanged!
+    expect(updatedPants.merchantName).toBe('Mavi');
+    expect(updatedPants.currentMerchantName).toBe('Mavi');
+    expect(hasMerchantChanged(updatedPants)).toBe(false);
+
+    // Case-insensitive Turkish name match should not trigger false positive
+    expect(
+      hasMerchantChanged(
+        makeItem({
+          merchantId: null,
+          merchantName: 'İSTANBUL MODA',
+          currentMerchantName: 'istanbul moda',
+        })
+      )
+    ).toBe(false);
   });
 });

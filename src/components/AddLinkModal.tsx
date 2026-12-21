@@ -8,6 +8,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
@@ -33,9 +34,12 @@ interface AddLinkModalProps {
 export function AddLinkModal({ visible, initialUrl, lockedCartId, onClose }: AddLinkModalProps) {
   const insets = useSafeAreaInsets();
   const storeList = useStoreList();
-  const { carts, addItemToCart, createCart } = useCarts();
+  const { carts, settings, addItemToCart, createCart } = useCarts();
   const [rawInput, setRawInput] = useState('');
   const [quantity, setQuantity] = useState(1);
+  const [allowDifferentMerchant, setAllowDifferentMerchant] = useState(
+    settings.allowDifferentMerchant
+  );
   const [selectedCartId, setSelectedCartId] = useState<string>('__new__');
   const [newCartName, setNewCartName] = useState('');
   const [loadingMeta, setLoadingMeta] = useState(false);
@@ -58,18 +62,22 @@ export function AddLinkModal({ visible, initialUrl, lockedCartId, onClose }: Add
   }, [carts, parsed]);
 
   useEffect(() => {
-    if (visible && initialUrl) {
-      setRawInput(initialUrl);
+    if (visible) {
+      setAllowDifferentMerchant(settings.allowDifferentMerchant);
+      if (initialUrl) {
+        setRawInput(initialUrl);
+      }
     }
     if (!visible) {
       setRawInput('');
       setQuantity(1);
+      setAllowDifferentMerchant(settings.allowDifferentMerchant);
       setNewCartName('');
       setMeta({});
       setLoadingMeta(false);
       setSaving(false);
     }
-  }, [visible, initialUrl]);
+  }, [visible, initialUrl, settings.allowDifferentMerchant]);
 
   useEffect(() => {
     if (!parsed) {
@@ -127,6 +135,8 @@ export function AddLinkModal({ visible, initialUrl, lockedCartId, onClose }: Add
         productUrl: meta.productUrl ?? parsed.normalizedUrl,
         productId: meta.productId ?? parsed.productId,
         merchantId: meta.merchantId ?? parsed.merchantId,
+        merchantName: meta.merchantName ?? null,
+        allowDifferentMerchant,
         title: meta.title || parsed.derivedTitle,
         imageUrl: meta.imageUrl ?? null,
         priceText: meta.priceText ?? null,
@@ -254,6 +264,15 @@ export function AddLinkModal({ visible, initialUrl, lockedCartId, onClose }: Add
                   <Ionicons name="add" size={18} color={colors.text} />
                 </Pressable>
               </View>
+            </View>
+
+            <View style={styles.merchantToggleRow}>
+              <Text style={styles.label}>Farklı satıcı olabilir</Text>
+              <Switch
+                value={allowDifferentMerchant}
+                onValueChange={setAllowDifferentMerchant}
+                trackColor={{ false: colors.border, true: colors.primary }}
+              />
             </View>
 
             {parsed && !lockedCartId ? (
@@ -468,6 +487,12 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginTop: 16,
+    marginBottom: 10,
+  },
+  merchantToggleRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
     marginBottom: 10,
   },
   stepper: {

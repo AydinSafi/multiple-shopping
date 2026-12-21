@@ -27,6 +27,8 @@ export interface ExtractedCartItem {
   productUrl: string;
   productId: string | null;
   merchantId?: string | null;
+  merchantName?: string | null;
+  allowDifferentMerchant?: boolean;
   listingId?: string | null;
   campaignId?: number | null;
   variantLabel?: string | null;

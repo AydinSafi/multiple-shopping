@@ -119,3 +119,23 @@ export function formatRelativeDate(isoDate?: string): string {
   if (diffDays < 7) return `${diffDays} gün önce`;
   return date.toLocaleDateString('tr-TR');
 }
+
+export function hasMerchantChanged(item: CartItem): boolean {
+  const origId = item.merchantId?.trim() ?? '';
+  const currId = item.currentMerchantId?.trim() ?? '';
+  if (origId && currId && origId !== currId) {
+    return true;
+  }
+
+  const origName = item.merchantName?.trim() ?? '';
+  const currName = item.currentMerchantName?.trim() ?? '';
+  if (
+    origName &&
+    currName &&
+    origName.toLocaleLowerCase('tr-TR') !== currName.toLocaleLowerCase('tr-TR')
+  ) {
+    return true;
+  }
+
+  return false;
+}

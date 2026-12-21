@@ -137,6 +137,26 @@ export default function SettingsScreen() {
         </Pressable>
       </View>
 
+      <Text style={styles.sectionTitle}>Satıcı Tercihi</Text>
+      <View style={styles.card}>
+        <View style={styles.switchRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.optionTitle}>Farklı satıcı olabilir (Varsayılan)</Text>
+            <Text style={styles.optionDesc}>
+              Kapalıyken (önerilen) ürünler yalnızca kaydettiğiniz satıcıdan eklenir. Ürün bazlı
+              olarak sepet içinde değiştirebilirsiniz.
+            </Text>
+          </View>
+          <Switch
+            value={settings.allowDifferentMerchant}
+            onValueChange={(value) => {
+              void updateSettings({ allowDifferentMerchant: value });
+            }}
+            trackColor={{ false: colors.border, true: colors.primary }}
+          />
+        </View>
+      </View>
+
       <Text style={styles.sectionTitle}>Uygulama Geçişi</Text>
       <View style={styles.card}>
         <View style={styles.switchRow}>
