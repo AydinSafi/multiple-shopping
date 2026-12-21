@@ -51,6 +51,72 @@ jobs:
       - name: Expo prebuild (Android)
         run: npx expo prebuild --platform android --clean --non-interactive
 
+      - name: Configure Android release signing (if keystore secret provided)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "ANDROID_KEYSTORE_BASE64 secret tanimli degil; varsayilan debug imza ile devam ediliyor."
+            exit 0
+          fi
+
+          if [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
+            echo "HATA: ANDROID_KEYSTORE_BASE64 tanimli ancak ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS veya ANDROID_KEY_PASSWORD eksik."
+            exit 1
+          fi
+
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > android/app/sepetlerim-release.keystore
+
+          node -e '
+            const fs = require("fs");
+            const escapeProp = (v) => String(v).replace(/\\/g, "\\\\").replace(/\r/g, "\\r").replace(/\n/g, "\\n");
+            const propsPath = "android/gradle.properties";
+            const extraProps = [
+              "",
+              "# Permanent release signing (injected by CI)",
+              "SEPETLERIM_UPLOAD_STORE_FILE=sepetlerim-release.keystore",
+              "SEPETLERIM_UPLOAD_KEY_ALIAS=" + escapeProp(process.env.ANDROID_KEY_ALIAS),
+              "SEPETLERIM_UPLOAD_STORE_PASSWORD=" + escapeProp(process.env.ANDROID_KEYSTORE_PASSWORD),
+              "SEPETLERIM_UPLOAD_KEY_PASSWORD=" + escapeProp(process.env.ANDROID_KEY_PASSWORD),
+              ""
+            ].join("\n");
+            fs.appendFileSync(propsPath, extraProps, "utf8");
+
+            const gradlePath = "android/app/build.gradle";
+            let gradle = fs.readFileSync(gradlePath, "utf8");
+
+            if (!/signingConfigs\s*\{[\s\S]*?\brelease\s*\{/.test(gradle)) {
+              const releaseSigningBlock = `
+        release {
+            if (project.hasProperty("SEPETLERIM_UPLOAD_STORE_FILE")) {
+                storeFile file(SEPETLERIM_UPLOAD_STORE_FILE)
+                storePassword SEPETLERIM_UPLOAD_STORE_PASSWORD
+                keyAlias SEPETLERIM_UPLOAD_KEY_ALIAS
+                keyPassword SEPETLERIM_UPLOAD_KEY_PASSWORD
+            }
+        }`;
+              const updatedSigning = gradle.replace(
+                /(signingConfigs\s*\{\s*debug\s*\{[\s\S]*?\n\s*\})/,
+                "$1" + releaseSigningBlock
+              );
+              if (updatedSigning === gradle) {
+                throw new Error("Could not patch signingConfigs in android/app/build.gradle");
+              }
+              gradle = updatedSigning;
+            }
+
+            const releaseBuildTypeRe = /(buildTypes\s*\{[\s\S]*?\brelease\s*\{[\s\S]*?)signingConfig\s+signingConfigs\.debug/;
+            if (!releaseBuildTypeRe.test(gradle)) {
+              throw new Error("Could not patch buildTypes.release.signingConfig in android/app/build.gradle");
+            }
+            gradle = gradle.replace(releaseBuildTypeRe, "$1signingConfig signingConfigs.release");
+            fs.writeFileSync(gradlePath, gradle, "utf8");
+            console.log("Android release signing configured successfully.");
+          '
+
       - name: Build slim arm64 release APK
         working-directory: android
         run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon

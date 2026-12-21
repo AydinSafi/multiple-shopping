@@ -264,6 +264,71 @@ describe('priceChecker', () => {
     );
     expect(allowedScript).toContain('"allowDifferentMerchant":true');
   });
+
+  it('does not silently fall back to winnerVariant price/stock when specified variantLabel does not match', async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({
+        result: {
+          inStock: true,
+          price: { sellingPrice: { value: 999, text: '999,00 TL' } },
+          merchantListing: {
+            merchant: { id: 100, name: 'Test Satıcı' },
+            winnerVariant: {
+              inStock: true,
+              price: { sellingPrice: { value: 499, text: '499,00 TL' } },
+            },
+            variants: [
+              {
+                value: 'S',
+                inStock: true,
+                price: { sellingPrice: { value: 499, text: '499,00 TL' } },
+              },
+            ],
+          },
+        },
+      })
+    ) as unknown as typeof fetch;
+
+    const item = makeItem({ variantLabel: 'XXL' });
+    const res = await fetchItemLivePrice(item, { fetchImpl: fetchMock });
+
+    expect(res).toEqual({
+      priceValue: null,
+      priceText: null,
+      inStock: null,
+      merchantId: '100',
+      merchantName: 'Test Satıcı',
+    });
+  });
+
+  it('prefers out-of-stock token match when multi-token variant has an out-of-stock token', async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({
+        result: {
+          inStock: true,
+          merchantListing: {
+            variants: [
+              {
+                value: 'Siyah',
+                inStock: true,
+                price: { sellingPrice: { value: 300, text: '300,00 TL' } },
+              },
+              {
+                value: 'M',
+                inStock: false,
+                price: { sellingPrice: { value: 300, text: '300,00 TL' } },
+              },
+            ],
+          },
+        },
+      })
+    ) as unknown as typeof fetch;
+
+    const item = makeItem({ variantLabel: 'Siyah / M' });
+    const res = await fetchItemLivePrice(item, { fetchImpl: fetchMock });
+
+    expect(res?.inStock).toBe(false);
+  });
 });
 
 describe('CartRepository.applyCartPriceUpdates & getCartSavedPriceComparison', () => {
@@ -451,11 +516,12 @@ describe('CartRepository.applyCartPriceUpdates & getCartSavedPriceComparison', (
     expect(updatedShirt.currentMerchantId).toBe('999');
     expect(updatedShirt.currentMerchantName).toBe('Farklı Mağaza');
     expect(hasMerchantChanged(updatedShirt)).toBe(true);
-    // Merchant lock (allowDifferentMerchant = false) must NOT overwrite priceValue/priceText
+    // Merchant lock (allowDifferentMerchant = false) must NOT overwrite priceValue/priceText/inStock
     expect(updatedShirt.priceValue).toBe(400);
     expect(updatedShirt.priceText).toBe('400,00 TL');
+    expect(updatedShirt.inStock).toBeUndefined();
 
-    // When allowDifferentMerchant is true, priceValue/priceText SHOULD update
+    // When allowDifferentMerchant is true, priceValue/priceText/inStock SHOULD update
     await repo.toggleItemAllowDifferentMerchant(cart.id, shirt.id);
     const updatedAllowed = await repo.applyCartPriceUpdates(
       cart.id,
@@ -463,7 +529,7 @@ describe('CartRepository.applyCartPriceUpdates & getCartSavedPriceComparison', (
         [shirt.id]: {
           priceValue: 420,
           priceText: '420,00 TL',
-          inStock: true,
+          inStock: false,
           currentMerchantId: '999',
           currentMerchantName: 'Farklı Mağaza',
           checkedAt,
@@ -474,6 +540,7 @@ describe('CartRepository.applyCartPriceUpdates & getCartSavedPriceComparison', (
     const allowedShirt = updatedAllowed!.items.find((i) => i.id === shirt.id)!;
     expect(allowedShirt.priceValue).toBe(420);
     expect(allowedShirt.priceText).toBe('420,00 TL');
+    expect(allowedShirt.inStock).toBe(false);
 
     // Null merchantName backfilled when merchantId matches -> unchanged!
     expect(updatedPants.merchantName).toBe('Mavi');

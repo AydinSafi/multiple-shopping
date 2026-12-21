@@ -154,9 +154,19 @@ export const gratisAdapter: StoreAdapter = {
       }
 
       var headerText = __norm((document.querySelector('header, nav') && document.querySelector('header, nav').innerText) || '');
-      var hasAccountSignal = /hesabım|siparişlerim|çıkış|profilim/.test(headerText);
+      var hasAccountSignal =
+        /hesabım|siparişlerim|çıkış|profilim/.test(headerText) ||
+        !!document.querySelector('a[href*="/hesabim"], a[href*="/account"], a[href*="/profil"]');
       var hasLoginPrompt = /giriş yap|üye ol/.test(headerText) && !hasAccountSignal;
-      var loggedIn = hasAccountSignal || !hasLoginPrompt;
+      var onCartPage = /\\/(cart|sepet|sepetim)/.test(lowerUrl);
+      var bodyNorm = onCartPage ? __norm((document.body && document.body.innerText) || '') : '';
+      var hasCartSignal =
+        onCartPage &&
+        (document.querySelectorAll('[class*="cart-item"], [class*="basket-item"], app-cart-item, a[href*="-p-"]').length > 0 ||
+          bodyNorm.indexOf('sepetinizde ürün bulunmamaktadır') >= 0 ||
+          bodyNorm.indexOf('sepetiniz boş') >= 0 ||
+          bodyNorm.indexOf('sepetin boş') >= 0);
+      var loggedIn = !hasLoginPrompt && (hasAccountSignal || hasCartSignal);
       __post({ type: 'auth_status', loggedIn: loggedIn, url: url });
       `
     );
@@ -417,6 +427,7 @@ export const gratisAdapter: StoreAdapter = {
   buildClearCartStepScript(): string {
     const cfg = getStoreSelectorConfig('gratis');
     const cartApiBase = JSON.stringify((cfg.cartApiBaseUrl ?? '').replace(/\/+$/, ''));
+    const cartRowQuery = JSON.stringify(cfg.cartRowSelectors.join(', '));
     const removeSelectorsJson = JSON.stringify(cfg.removeButtonSelectors);
     return wrapInjectedScript(
       'clear_cart_step',
@@ -428,14 +439,23 @@ export const gratisAdapter: StoreAdapter = {
       }
 
       function clearCartViaDom() {
+        var cartRowQuery = ${cartRowQuery};
         var removeSelectors = ${removeSelectorsJson};
-        var removeButtons = [];
-        removeSelectors.forEach(function (sel) {
-          Array.from(document.querySelectorAll(sel)).forEach(function (el) {
-            var btn = el.closest('button, a, [role="button"]') || el;
-            if (__isVisible(btn) && removeButtons.indexOf(btn) < 0) removeButtons.push(btn);
+        function findScopedRemoveButtons() {
+          var rows = cartRowQuery ? Array.from(document.querySelectorAll(cartRowQuery)) : [];
+          var buttons = [];
+          rows.forEach(function (row) {
+            removeSelectors.forEach(function (sel) {
+              Array.from(row.querySelectorAll(sel)).forEach(function (el) {
+                var btn = el.closest('button, a, [role="button"]') || el;
+                if (__isVisible(btn) && buttons.indexOf(btn) < 0) buttons.push(btn);
+              });
+            });
           });
-        });
+          return buttons;
+        }
+
+        var removeButtons = findScopedRemoveButtons();
 
         if (removeButtons.length === 0) {
           __post({
@@ -460,13 +480,7 @@ export const gratisAdapter: StoreAdapter = {
             }
           }
           setTimeout(function () {
-            var remaining = 0;
-            removeSelectors.forEach(function (sel) {
-              var count = Array.from(document.querySelectorAll(sel)).filter(function (el) {
-                return __isVisible(el.closest('button, a, [role="button"]') || el);
-              }).length;
-              if (count > remaining) remaining = count;
-            });
+            var remaining = findScopedRemoveButtons().length;
             __post({
               type: 'clear_cart_step',
               remainingCount: Math.max(0, remaining),
@@ -529,27 +543,14 @@ export const gratisAdapter: StoreAdapter = {
       var desiredVariant = __norm(seedVariant);
       if (desiredVariant) {
         var variantEls = Array.from(document.querySelectorAll('[class*="variant"], [class*="shade"], [class*="color-option"], button[aria-pressed]'));
-        var exactEl = null;
-        var tokenEl = null;
-        var matchedVariantFound = false;
-        for (var v = 0; v < variantEls.length; v++) {
-          var vText = __norm(variantEls[v].innerText || variantEls[v].getAttribute('title') || variantEls[v].getAttribute('aria-label') || '');
-          var isSelected = /selected|active/.test(variantEls[v].className || '') || variantEls[v].getAttribute('aria-pressed') === 'true';
-          var isDisabled = variantEls[v].disabled || variantEls[v].getAttribute('aria-disabled') === 'true' || /disabled|out-of-stock/.test(variantEls[v].className || '');
-          if (!vText || isDisabled) continue;
-          if (vText === desiredVariant) {
-            matchedVariantFound = true;
-            exactEl = isSelected ? null : variantEls[v];
-            break;
-          }
-          if (!tokenEl && __isVariantTokenMatch(vText, desiredVariant)) {
-            matchedVariantFound = true;
-            if (!isSelected) {
-              tokenEl = variantEls[v];
-            }
-          }
-        }
-        if (!matchedVariantFound) {
+        var variantResult = __matchVariantElements(
+          variantEls,
+          desiredVariant,
+          function (el) { return el.innerText || el.getAttribute('title') || el.getAttribute('aria-label') || ''; },
+          function (el) { return /selected|active/.test(el.className || '') || el.getAttribute('aria-pressed') === 'true'; },
+          function (el) { return el.disabled || el.getAttribute('aria-disabled') === 'true' || /disabled|out-of-stock/.test(el.className || ''); }
+        );
+        if (!variantResult.matched) {
           __post({
             type: 'add_to_cart_result',
             success: false,
@@ -558,8 +559,9 @@ export const gratisAdapter: StoreAdapter = {
           });
           return;
         }
-        var pickedEl = exactEl || tokenEl;
-        if (pickedEl) pickedEl.click();
+        for (var vc = 0; vc < variantResult.toClick.length; vc++) {
+          variantResult.toClick[vc].click();
+        }
       }
 
       setTimeout(function () {

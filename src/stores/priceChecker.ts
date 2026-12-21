@@ -131,12 +131,16 @@ async function fetchTrendyolLivePrice(
     let priceText: string | null = null;
 
     const normalizedVariant = item.variantLabel?.trim().toLowerCase() || '';
-    if (normalizedVariant && Array.isArray(merchantListing?.variants)) {
+    const variantsList = Array.isArray(merchantListing?.variants)
+      ? (merchantListing.variants as Record<string, unknown>[])
+      : [];
+    let variantUnmatched = false;
+
+    if (normalizedVariant && variantsList.length > 0) {
       const variantTokens = normalizedVariant
         .split(/[\/,|]/)
         .map((t) => t.trim())
         .filter(Boolean);
-      const variantsList = merchantListing.variants as Record<string, unknown>[];
       const matchesExact = (v: Record<string, unknown>) => {
         if (!v || typeof v !== 'object') return false;
         const candidates = [v.value, v.attributeValue, v.variantValue, v.label];
@@ -153,7 +157,12 @@ async function fetchTrendyolLivePrice(
           return normC.length > 0 && variantTokens.includes(normC);
         });
       };
-      const matched = variantsList.find(matchesExact) ?? variantsList.find(matchesToken);
+      const exactMatch = variantsList.find(matchesExact);
+      const tokenMatches = variantsList.filter(matchesToken);
+      const matched =
+        exactMatch ??
+        tokenMatches.find((v) => v.inStock === false) ??
+        tokenMatches[0];
 
       if (matched) {
         if (typeof matched.inStock === 'boolean') {
@@ -164,31 +173,38 @@ async function fetchTrendyolLivePrice(
           priceValue = variantPrice.priceValue;
           priceText = variantPrice.priceText;
         }
+      } else {
+        variantUnmatched = true;
+        inStock = null;
+        priceValue = null;
+        priceText = null;
       }
     }
 
-    const winnerVariant =
-      merchantListing?.winnerVariant && typeof merchantListing.winnerVariant === 'object'
-        ? (merchantListing.winnerVariant as Record<string, unknown>)
-        : null;
+    if (!variantUnmatched) {
+      const winnerVariant =
+        merchantListing?.winnerVariant && typeof merchantListing.winnerVariant === 'object'
+          ? (merchantListing.winnerVariant as Record<string, unknown>)
+          : null;
 
-    if (inStock === null && typeof winnerVariant?.inStock === 'boolean') {
-      inStock = winnerVariant.inStock;
-    }
-
-    if (priceValue === null) {
-      const winnerPrice = extractTrendyolPrice(winnerVariant?.price);
-      if (winnerPrice.priceValue !== null) {
-        priceValue = winnerPrice.priceValue;
-        priceText = winnerPrice.priceText;
+      if (inStock === null && typeof winnerVariant?.inStock === 'boolean') {
+        inStock = winnerVariant.inStock;
       }
-    }
 
-    if (priceValue === null) {
-      const topPrice = extractTrendyolPrice(result.price);
-      if (topPrice.priceValue !== null) {
-        priceValue = topPrice.priceValue;
-        priceText = topPrice.priceText;
+      if (priceValue === null) {
+        const winnerPrice = extractTrendyolPrice(winnerVariant?.price);
+        if (winnerPrice.priceValue !== null) {
+          priceValue = winnerPrice.priceValue;
+          priceText = winnerPrice.priceText;
+        }
+      }
+
+      if (priceValue === null) {
+        const topPrice = extractTrendyolPrice(result.price);
+        if (topPrice.priceValue !== null) {
+          priceValue = topPrice.priceValue;
+          priceText = topPrice.priceText;
+        }
       }
     }
 

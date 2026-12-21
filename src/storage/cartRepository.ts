@@ -90,8 +90,9 @@ function mergeItems(existing: CartItem[], incoming: NewCartItemInput[], now: str
         imageUrl: input.imageUrl ?? current.imageUrl,
         merchantId: input.merchantId ?? current.merchantId,
         merchantName: input.merchantName ?? current.merchantName,
-        currentMerchantId: input.currentMerchantId ?? current.currentMerchantId,
-        currentMerchantName: input.currentMerchantName ?? current.currentMerchantName,
+        inStock: typeof input.inStock === 'boolean' ? input.inStock : null,
+        currentMerchantId: input.currentMerchantId ?? null,
+        currentMerchantName: input.currentMerchantName ?? null,
         allowDifferentMerchant:
           typeof input.allowDifferentMerchant === 'boolean'
             ? input.allowDifferentMerchant
@@ -463,7 +464,10 @@ export class CartRepository {
             !isLockedMerchantMismatch && hasNewPrice ? upd.priceValue : item.priceValue,
           priceText:
             !isLockedMerchantMismatch && hasNewPriceText ? upd.priceText : item.priceText,
-          inStock: typeof upd.inStock === 'boolean' ? upd.inStock : item.inStock,
+          inStock:
+            !isLockedMerchantMismatch && typeof upd.inStock === 'boolean'
+              ? upd.inStock
+              : item.inStock,
           merchantName: canBackfillMerchantName ? nextCurrentMerchantName : item.merchantName,
           currentMerchantId: nextCurrentMerchantId ?? item.currentMerchantId,
           currentMerchantName: nextCurrentMerchantName ?? item.currentMerchantName,
@@ -591,9 +595,18 @@ export class CartRepository {
             title: item.title,
             imageUrl: typeof item.imageUrl === 'string' ? item.imageUrl : null,
             priceText: typeof item.priceText === 'string' ? item.priceText : null,
-            priceValue: typeof item.priceValue === 'number' ? item.priceValue : null,
+            priceValue:
+              typeof item.priceValue === 'number' &&
+              Number.isFinite(item.priceValue) &&
+              item.priceValue > 0
+                ? item.priceValue
+                : null,
             savedPriceValue:
-              typeof item.savedPriceValue === 'number' ? item.savedPriceValue : null,
+              typeof item.savedPriceValue === 'number' &&
+              Number.isFinite(item.savedPriceValue) &&
+              item.savedPriceValue > 0
+                ? item.savedPriceValue
+                : null,
             savedPriceText:
               typeof item.savedPriceText === 'string' ? item.savedPriceText : null,
             inStock: typeof item.inStock === 'boolean' ? item.inStock : null,

@@ -62,9 +62,19 @@ export const hepsiburadaAdapter: StoreAdapter = {
       }
 
       var headerText = __norm((document.querySelector('header, nav') && document.querySelector('header, nav').innerText) || '');
-      var hasAccountSignal = /hesabım|siparişlerim|çıkış/.test(headerText);
+      var hasAccountSignal =
+        /hesabım|siparişlerim|çıkış/.test(headerText) ||
+        !!document.querySelector('a[href*="/hesabim"], a[href*="/siparislerim"]');
       var hasLoginPrompt = /giriş yap/.test(headerText) && !hasAccountSignal;
-      var loggedIn = hasAccountSignal || !hasLoginPrompt;
+      var onCartPage = /\\/sepetim/.test(lowerUrl);
+      var bodyNorm = onCartPage ? __norm((document.body && document.body.innerText) || '') : '';
+      var hasCartSignal =
+        onCartPage &&
+        (document.querySelectorAll('[class*="basket_item"], [data-test-id*="cart-item"], a[href*="-p-"], a[href*="-pm-"]').length > 0 ||
+          bodyNorm.indexOf('sepetin şu an boş') >= 0 ||
+          bodyNorm.indexOf('sepetinizde ürün bulunmamaktadır') >= 0 ||
+          bodyNorm.indexOf('sepetin boş') >= 0);
+      var loggedIn = !hasLoginPrompt && (hasAccountSignal || hasCartSignal);
       __post({ type: 'auth_status', loggedIn: loggedIn, url: url });
       `
     );
@@ -327,6 +337,7 @@ export const hepsiburadaAdapter: StoreAdapter = {
   buildClearCartStepScript(): string {
     const cfg = getStoreSelectorConfig('hepsiburada');
     const deleteAllUrl = JSON.stringify(cfg.deleteItemApiBaseUrl ?? '');
+    const cartRowQuery = JSON.stringify(cfg.cartRowSelectors.join(', '));
     const removeSelectorsJson = JSON.stringify(cfg.removeButtonSelectors);
     return wrapInjectedScript(
       'clear_cart_step',
@@ -337,14 +348,23 @@ export const hepsiburadaAdapter: StoreAdapter = {
       }
 
       function clearCartViaDom() {
+      var cartRowQuery = ${cartRowQuery};
       var removeSelectors = ${removeSelectorsJson};
-      var removeButtons = [];
-      removeSelectors.forEach(function (sel) {
-        Array.from(document.querySelectorAll(sel)).forEach(function (el) {
-          var btn = el.closest('button, a, [role="button"]') || el;
-          if (__isVisible(btn) && removeButtons.indexOf(btn) < 0) removeButtons.push(btn);
+      function findScopedRemoveButtons() {
+        var rows = cartRowQuery ? Array.from(document.querySelectorAll(cartRowQuery)) : [];
+        var buttons = [];
+        rows.forEach(function (row) {
+          removeSelectors.forEach(function (sel) {
+            Array.from(row.querySelectorAll(sel)).forEach(function (el) {
+              var btn = el.closest('button, a, [role="button"]') || el;
+              if (__isVisible(btn) && buttons.indexOf(btn) < 0) buttons.push(btn);
+            });
+          });
         });
-      });
+        return buttons;
+      }
+
+      var removeButtons = findScopedRemoveButtons();
 
       if (removeButtons.length === 0) {
         __post({
@@ -369,13 +389,7 @@ export const hepsiburadaAdapter: StoreAdapter = {
           }
         }
         setTimeout(function () {
-          var remaining = 0;
-          removeSelectors.forEach(function (sel) {
-            var count = Array.from(document.querySelectorAll(sel)).filter(function (el) {
-              return __isVisible(el.closest('button, a, [role="button"]') || el);
-            }).length;
-            if (count > remaining) remaining = count;
-          });
+          var remaining = findScopedRemoveButtons().length;
           __post({
             type: 'clear_cart_step',
             remainingCount: Math.max(0, remaining),
@@ -418,6 +432,9 @@ export const hepsiburadaAdapter: StoreAdapter = {
 
   buildAddToCartScript(item: CartItem): string {
     const variantTarget = JSON.stringify((item.variantLabel ?? '').trim());
+    const expectedMerchantId = JSON.stringify((item.merchantId ?? '').trim());
+    const expectedMerchantName = JSON.stringify((item.merchantName ?? '').trim());
+    const allowDifferentMerchant = JSON.stringify(Boolean(item.allowDifferentMerchant));
     const addSelectorsJson = JSON.stringify(
       getStoreSelectorConfig('hepsiburada').addToCartSelectors
     );
@@ -434,31 +451,55 @@ export const hepsiburadaAdapter: StoreAdapter = {
         return;
       }
 
+      var expectedMerchantId = ${expectedMerchantId};
+      var expectedMerchantName = ${expectedMerchantName};
+      var allowDifferentMerchant = ${allowDifferentMerchant};
+      if (!allowDifferentMerchant && (expectedMerchantId || expectedMerchantName)) {
+        var normExpectedId = __norm(expectedMerchantId);
+        var normExpectedName = __norm(expectedMerchantName);
+        var pageMerchantMatch = window.location.href.match(/[?&]magaza=([^&]+)/i);
+        var pageMagaza = '';
+        if (pageMerchantMatch && pageMerchantMatch[1]) {
+          try {
+            pageMagaza = __norm(decodeURIComponent(pageMerchantMatch[1].replace(/\\+/g, ' ')));
+          } catch (_) {
+            pageMagaza = __norm(pageMerchantMatch[1]);
+          }
+        }
+        var sellerEl = document.querySelector('[data-test-id="merchant-name"], [class*="merchantName"], [class*="seller-name"]');
+        var domSellerName = sellerEl ? __norm(sellerEl.innerText) : '';
+
+        var urlMerchantMismatch =
+          !!pageMagaza &&
+          ((normExpectedName && pageMagaza !== normExpectedName && (!normExpectedId || pageMagaza !== normExpectedId)) ||
+            (!normExpectedName && normExpectedId && pageMagaza !== normExpectedId));
+        var domMerchantMismatch =
+          !!domSellerName &&
+          !!normExpectedName &&
+          domSellerName !== normExpectedName;
+
+        if (urlMerchantMismatch || domMerchantMismatch) {
+          __post({
+            type: 'add_to_cart_result',
+            success: false,
+            message: 'Sayfadaki satıcı kayıtlı satıcıdan farklı. Farklı satıcı izni kapalı.'
+          });
+          return;
+        }
+      }
+
       var seedVariant = ${variantTarget};
       var desiredVariant = __norm(seedVariant);
       if (desiredVariant) {
         var variantEls = Array.from(document.querySelectorAll('[data-test-id*="variant"], button[class*="variant"], label[class*="variant"]'));
-        var exactVariantEl = null;
-        var tokenVariantEl = null;
-        var matchedVariantFound = false;
-        for (var v = 0; v < variantEls.length; v++) {
-          var vText = __norm(variantEls[v].innerText);
-          var isSelected = variantEls[v].getAttribute('aria-checked') === 'true' || /selected|active/.test(variantEls[v].className || '');
-          var isDisabled = variantEls[v].disabled || variantEls[v].getAttribute('aria-disabled') === 'true' || /disabled|out-of-stock|unavailable/.test(variantEls[v].className || '');
-          if (!vText || isDisabled) continue;
-          if (vText === desiredVariant) {
-            matchedVariantFound = true;
-            exactVariantEl = isSelected ? null : variantEls[v];
-            break;
-          }
-          if (!tokenVariantEl && __isVariantTokenMatch(vText, desiredVariant)) {
-            matchedVariantFound = true;
-            if (!isSelected) {
-              tokenVariantEl = variantEls[v];
-            }
-          }
-        }
-        if (!matchedVariantFound) {
+        var variantResult = __matchVariantElements(
+          variantEls,
+          desiredVariant,
+          function (el) { return el.innerText; },
+          function (el) { return el.getAttribute('aria-checked') === 'true' || /selected|active/.test(el.className || ''); },
+          function (el) { return el.disabled || el.getAttribute('aria-disabled') === 'true' || /disabled|out-of-stock|unavailable/.test(el.className || ''); }
+        );
+        if (!variantResult.matched) {
           __post({
             type: 'add_to_cart_result',
             success: false,
@@ -467,9 +508,8 @@ export const hepsiburadaAdapter: StoreAdapter = {
           });
           return;
         }
-        var targetVariantEl = exactVariantEl || tokenVariantEl;
-        if (targetVariantEl) {
-          targetVariantEl.click();
+        for (var vc = 0; vc < variantResult.toClick.length; vc++) {
+          variantResult.toClick[vc].click();
         }
       }
 

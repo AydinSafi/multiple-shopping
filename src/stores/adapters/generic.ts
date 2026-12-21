@@ -301,6 +301,7 @@ export function createGenericStoreAdapter(def: DynamicStoreDefinition): StoreAda
     },
 
     buildClearCartStepScript(): string {
+      const rowSelectorsJson = JSON.stringify(def.cartRowSelectors);
       const removeSelectorsJson = JSON.stringify(def.removeButtonSelectors);
       return wrapInjectedScript(
         'clear_cart_step',
@@ -310,15 +311,32 @@ export function createGenericStoreAdapter(def: DynamicStoreDefinition): StoreAda
           return;
         }
 
+        var RECOMMENDATION_SELECTOR = '[class*="recommend" i], [class*="carousel" i], [class*="similar" i], [class*="upsell" i], [class*="cross-sell" i]';
+        function isInsideRecommendation(el) {
+          return !!(el && el.closest && el.closest(RECOMMENDATION_SELECTOR));
+        }
+
+        var rowSelectors = ${rowSelectorsJson};
         var removeSelectors = ${removeSelectorsJson};
         function findRemoveButtons() {
-          var btns = [];
-          removeSelectors.forEach(function (sel) {
+          var rows = [];
+          rowSelectors.forEach(function (rowSel) {
             try {
-              Array.from(document.querySelectorAll(sel)).forEach(function (el) {
-                if (__isVisible(el) && btns.indexOf(el) < 0) btns.push(el);
+              Array.from(document.querySelectorAll(rowSel)).forEach(function (row) {
+                if (!isInsideRecommendation(row) && rows.indexOf(row) < 0) rows.push(row);
               });
             } catch (_) {}
+          });
+          var btns = [];
+          rows.forEach(function (row) {
+            removeSelectors.forEach(function (sel) {
+              try {
+                Array.from(row.querySelectorAll(sel)).forEach(function (el) {
+                  var btn = el.closest('button, a, [role="button"]') || el;
+                  if (__isVisible(btn) && btns.indexOf(btn) < 0) btns.push(btn);
+                });
+              } catch (_) {}
+            });
           });
           return btns;
         }

@@ -403,4 +403,88 @@ describe('CartRepository', () => {
     ).rejects.toThrow('Kayıtlı sepet verisi okunamadı (bozuk JSON).');
     expect(await storage.getItem('multiple_shopping:carts:v1')).toBe(corruptRaw);
   });
+
+  it('clears stale inStock, currentMerchantId, and currentMerchantName when merging fresh incoming items', async () => {
+    const repo = createRepo();
+    const cart = await repo.createCart({
+      name: 'Stok Temizleme',
+      store: 'trendyol',
+      items: [
+        {
+          store: 'trendyol',
+          productUrl: 'https://www.trendyol.com/m/urun-p-444',
+          productId: '444',
+          merchantId: '100',
+          merchantName: 'Asıl Satıcı',
+          title: 'Ürün',
+          priceValue: 250,
+          priceText: '250,00 TL',
+          quantity: 1,
+        },
+      ],
+    });
+    const itemId = cart.items[0].id;
+    const checkedAt = '2026-12-21T10:00:00.000Z';
+    await repo.applyCartPriceUpdates(
+      cart.id,
+      {
+        [itemId]: {
+          priceValue: 300,
+          priceText: '300,00 TL',
+          inStock: false,
+          currentMerchantId: '999',
+          currentMerchantName: 'Eski Farklı Satıcı',
+          checkedAt,
+        },
+      },
+      checkedAt
+    );
+
+    // Merging a fresh incoming item without price-check fields clears stale metadata
+    const merged = await repo.addItemToCart(cart.id, {
+      store: 'trendyol',
+      productUrl: 'https://www.trendyol.com/m/urun-p-444',
+      productId: '444',
+      merchantId: '100',
+      title: 'Ürün',
+      quantity: 1,
+    });
+    expect(merged?.items).toHaveLength(1);
+    expect(merged?.items[0].quantity).toBe(2);
+    expect(merged?.items[0].inStock).toBeNull();
+    expect(merged?.items[0].currentMerchantId).toBeNull();
+    expect(merged?.items[0].currentMerchantName).toBeNull();
+  });
+
+  it('ignores non-positive priceValue and savedPriceValue in importBackupJson', async () => {
+    const repo = createRepo();
+    const backup = JSON.stringify({
+      version: 1,
+      exportedAt: '2026-12-21T12:00:00.000Z',
+      carts: [
+        {
+          id: 'non_positive_prices',
+          name: 'Fiyat Testi',
+          store: 'trendyol',
+          items: [
+            {
+              store: 'trendyol',
+              productUrl: 'https://www.trendyol.com/marka/urun-p-555',
+              productId: '555',
+              title: 'Negatif Fiyatlı',
+              priceValue: -50,
+              savedPriceValue: 0,
+              quantity: 1,
+            },
+          ],
+        },
+      ],
+    });
+
+    const result = await repo.importBackupJson(backup);
+    expect(result.importedCount).toBe(1);
+    const [imported] = await repo.listCarts();
+    expect(imported.items[0].priceValue).toBeNull();
+    expect(imported.items[0].savedPriceValue).toBeNull();
+  });
 });

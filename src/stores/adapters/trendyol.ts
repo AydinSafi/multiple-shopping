@@ -61,6 +61,7 @@ export const trendyolAdapter: StoreAdapter = {
       }
 
       var onCartPage = /\\/sepet/.test(lowerUrl);
+      var hasCartSignal = false;
       if (onCartPage) {
         var bodyNorm = __norm((document.body && document.body.innerText) || '');
         var cartHydrated =
@@ -72,11 +73,14 @@ export const trendyolAdapter: StoreAdapter = {
         if (!cartHydrated) {
           return; // Still hydrating Trendyol's spinner; watchdog will retry cleanly
         }
+        hasCartSignal = true;
       }
       var headerText = __norm((document.querySelector('header, nav') && document.querySelector('header, nav').innerText) || '');
-      var hasAccountSignal = /hesabım|siparişlerim|çıkış/.test(headerText);
+      var hasAccountSignal =
+        /hesabım|siparişlerim|çıkış/.test(headerText) ||
+        !!document.querySelector('a[href*="/hesabim"], a[href*="/siparislerim"]');
       var hasLoginPrompt = /giriş yap/.test(headerText) && !hasAccountSignal;
-      var loggedIn = hasAccountSignal || !hasLoginPrompt;
+      var loggedIn = !hasLoginPrompt && (hasAccountSignal || hasCartSignal);
       __post({ type: 'auth_status', loggedIn: loggedIn, url: url });
       `
     );
@@ -593,27 +597,14 @@ export const trendyolAdapter: StoreAdapter = {
       var desiredVariant = __norm(seedVariant);
       if (desiredVariant) {
         var variantEls = Array.from(document.querySelectorAll('.sp-itm, [class*="size-variant"], [data-testid*="size-box"], button[class*="variant"]'));
-        var exactVariantEl = null;
-        var tokenVariantEl = null;
-        var matchedVariantFound = false;
-        for (var v = 0; v < variantEls.length; v++) {
-          var vText = __norm(variantEls[v].innerText);
-          var isSelected = /selected|active/.test(variantEls[v].className || '') || variantEls[v].getAttribute('aria-pressed') === 'true';
-          var isDisabled = variantEls[v].disabled || variantEls[v].getAttribute('aria-disabled') === 'true' || /so|disabled|out-of-stock/.test(variantEls[v].className || '');
-          if (!vText || isDisabled) continue;
-          if (vText === desiredVariant) {
-            matchedVariantFound = true;
-            exactVariantEl = isSelected ? null : variantEls[v];
-            break;
-          }
-          if (!tokenVariantEl && __isVariantTokenMatch(vText, desiredVariant)) {
-            matchedVariantFound = true;
-            if (!isSelected) {
-              tokenVariantEl = variantEls[v];
-            }
-          }
-        }
-        if (!matchedVariantFound) {
+        var variantResult = __matchVariantElements(
+          variantEls,
+          desiredVariant,
+          function (el) { return el.innerText; },
+          function (el) { return /selected|active/.test(el.className || '') || el.getAttribute('aria-pressed') === 'true'; },
+          function (el) { return el.disabled || el.getAttribute('aria-disabled') === 'true' || /so|disabled|out-of-stock/.test(el.className || ''); }
+        );
+        if (!variantResult.matched) {
           __post({
             type: 'add_to_cart_result',
             success: false,
@@ -622,9 +613,8 @@ export const trendyolAdapter: StoreAdapter = {
           });
           return;
         }
-        var targetVariantEl = exactVariantEl || tokenVariantEl;
-        if (targetVariantEl) {
-          targetVariantEl.click();
+        for (var vc = 0; vc < variantResult.toClick.length; vc++) {
+          variantResult.toClick[vc].click();
         }
       }
 
@@ -893,19 +883,19 @@ export const trendyolAdapter: StoreAdapter = {
                   matchedVariant = v;
                   break;
                 }
-              } else if (!tokenMatchedVariant && __isVariantTokenMatch(vVal, desiredVariant)) {
+              } else if (__isVariantTokenMatch(vVal, desiredVariant)) {
                 if (v.inStock === false) {
                   tokenMatchedOutOfStock = true;
-                } else {
+                } else if (!tokenMatchedVariant) {
                   tokenMatchedVariant = v;
                 }
               }
             }
             if (!matchedVariant && !matchedOutOfStock) {
-              if (tokenMatchedVariant) {
-                matchedVariant = tokenMatchedVariant;
-              } else if (tokenMatchedOutOfStock) {
+              if (tokenMatchedOutOfStock) {
                 matchedOutOfStock = true;
+              } else if (tokenMatchedVariant) {
+                matchedVariant = tokenMatchedVariant;
               }
             }
           }

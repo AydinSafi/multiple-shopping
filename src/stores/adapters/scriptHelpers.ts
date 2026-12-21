@@ -115,6 +115,50 @@ export const INJECTED_COMMON_JS = `
     }
     return false;
   }
+
+  function __matchVariantElements(variantEls, desiredVariant, getTextFn, isSelectedFn, isDisabledFn) {
+    var tokens = __splitVariantTokens(desiredVariant);
+    var uniqueTokens = [];
+    for (var t = 0; t < tokens.length; t++) {
+      if (uniqueTokens.indexOf(tokens[t]) < 0) uniqueTokens.push(tokens[t]);
+    }
+    var exactMatched = false;
+    var exactToClick = null;
+    var tokenMatches = {};
+    for (var v = 0; v < variantEls.length; v++) {
+      var el = variantEls[v];
+      var vText = __norm(getTextFn(el));
+      if (!vText || isDisabledFn(el)) continue;
+      var selected = isSelectedFn(el);
+      if (vText === desiredVariant) {
+        exactMatched = true;
+        exactToClick = selected ? null : el;
+        break;
+      }
+      if (__isVariantTokenMatch(vText, desiredVariant)) {
+        if (!tokenMatches[vText] || selected) {
+          tokenMatches[vText] = { el: el, selected: selected };
+        }
+      }
+    }
+    if (exactMatched) {
+      return { matched: true, toClick: exactToClick ? [exactToClick] : [] };
+    }
+    if (uniqueTokens.length === 0) {
+      return { matched: false, toClick: [] };
+    }
+    var toClick = [];
+    for (var k = 0; k < uniqueTokens.length; k++) {
+      var entry = tokenMatches[uniqueTokens[k]];
+      if (!entry) {
+        return { matched: false, toClick: [] };
+      }
+      if (!entry.selected && toClick.indexOf(entry.el) < 0) {
+        toClick.push(entry.el);
+      }
+    }
+    return { matched: true, toClick: toClick };
+  }
 `;
 
 export function wrapInjectedScript(actionName: string, body: string): string {
