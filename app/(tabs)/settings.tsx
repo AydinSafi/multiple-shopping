@@ -112,7 +112,7 @@ export default function SettingsScreen() {
           <View style={{ flex: 1 }}>
             <Text style={styles.optionTitle}>Mevcut sepeti tamamen değiştir</Text>
             <Text style={styles.optionDesc}>
-              Önerilen: Mağaza sepetindeki eski ürünler temizlenir, kayıtlı sepetiniz yüklenir.
+              Mağaza sepeti temizlenir, kayıtlı sepetiniz yüklenir.
             </Text>
           </View>
         </Pressable>
@@ -131,7 +131,7 @@ export default function SettingsScreen() {
           <View style={{ flex: 1 }}>
             <Text style={styles.optionTitle}>Mevcut sepetin üstüne ekle</Text>
             <Text style={styles.optionDesc}>
-              Mağazadaki mevcut ürünler korunur, seçtiğiniz sepetin ürünleri ilave edilir.
+              Mevcut ürünler korunur, seçtiğiniz sepet ilave edilir.
             </Text>
           </View>
         </Pressable>
@@ -141,10 +141,9 @@ export default function SettingsScreen() {
       <View style={styles.card}>
         <View style={styles.switchRow}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.optionTitle}>Farklı satıcı olabilir (Varsayılan)</Text>
+            <Text style={styles.optionTitle}>Farklı satıcıya izin ver</Text>
             <Text style={styles.optionDesc}>
-              Kapalıyken (önerilen) ürünler yalnızca kaydettiğiniz satıcıdan eklenir. Ürün bazlı
-              olarak sepet içinde değiştirebilirsiniz.
+              Kapalıyken ürünler yalnızca kaydettiğiniz satıcıdan eklenir.
             </Text>
           </View>
           <Switch
@@ -161,9 +160,9 @@ export default function SettingsScreen() {
       <View style={styles.card}>
         <View style={styles.switchRow}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.optionTitle}>Aktarım bitince uygulamayı otomatik aç</Text>
+            <Text style={styles.optionTitle}>Aktarım bitince uygulamayı aç</Text>
             <Text style={styles.optionDesc}>
-              Açık olduğunda, ürünler eklendikten sonra doğrudan ilgili mağaza uygulaması açılır.
+              Ürünler eklendikten sonra mağaza uygulaması otomatik açılır.
             </Text>
           </View>
           <Switch
@@ -176,13 +175,15 @@ export default function SettingsScreen() {
         </View>
       </View>
 
-      <Text style={styles.sectionTitle}>Yedekleme (Cihaz İçi)</Text>
+      <Text style={styles.sectionTitle}>Yedekleme</Text>
       <View style={styles.card}>
         <Pressable style={styles.actionRow} onPress={handleExport}>
           <Ionicons name="copy-outline" size={20} color={colors.primary} />
           <View style={{ flex: 1 }}>
-            <Text style={styles.optionTitle}>Sepetleri Panoya Dışa Aktar (JSON)</Text>
-            <Text style={styles.optionDesc}>{carts.length} kayıtlı sepet yedeklenir</Text>
+            <Text style={styles.optionTitle}>Sepetleri Panoya Kopyala (JSON)</Text>
+            <Text style={[styles.optionDesc, styles.tabular]}>
+              {carts.length} kayıtlı sepet yedeklenir.
+            </Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
         </Pressable>
@@ -193,13 +194,13 @@ export default function SettingsScreen() {
           <Ionicons name="download-outline" size={20} color={colors.primary} />
           <View style={{ flex: 1 }}>
             <Text style={styles.optionTitle}>Yedekten Geri Yükle (JSON)</Text>
-            <Text style={styles.optionDesc}>Daha önce aldığınız JSON yedeğini yapıştırın</Text>
+            <Text style={styles.optionDesc}>JSON yedeğini yapıştırarak geri yükleyin.</Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
         </Pressable>
       </View>
 
-      <Text style={styles.sectionTitle}>Mağaza Kuralları (Uzaktan JSON)</Text>
+      <Text style={styles.sectionTitle}>Mağaza Kuralları</Text>
       <View style={styles.card}>
         <Pressable
           style={styles.actionRow}
@@ -209,8 +210,8 @@ export default function SettingsScreen() {
           <Ionicons name="cloud-download-outline" size={20} color={colors.primary} />
           <View style={{ flex: 1 }}>
             <Text style={styles.optionTitle}>Mağaza Seçicilerini Güncelle</Text>
-            <Text style={styles.optionDesc}>
-              Sürüm: {configStatus.version} • Kaynak: {formatConfigSource(configStatus.source)}
+            <Text style={[styles.optionDesc, styles.tabular]}>
+              Sürüm {configStatus.version} · {formatConfigSource(configStatus.source)}
             </Text>
           </View>
           {refreshingConfig ? (
@@ -221,13 +222,7 @@ export default function SettingsScreen() {
         </Pressable>
       </View>
 
-      <View style={styles.infoCard}>
-        <Ionicons name="shield-checkmark-outline" size={22} color={colors.success} />
-        <Text style={styles.infoText}>
-          Tüm sepetleriniz yalnızca bu cihazda saklanır. Mağaza oturumlarınız bu cihazdaki
-          oturumunuzda kalır; şifreleriniz hiçbir sunucuya gönderilmez.
-        </Text>
-      </View>
+      <Text style={styles.privacyFootnote}>Sepetleriniz yalnızca bu cihazda saklanır.</Text>
 
       <Modal
         visible={showImportModal}
@@ -287,12 +282,13 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     paddingHorizontal: 16,
     paddingBottom: 12,
-    borderBottomWidth: 1,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
   },
   headerTitle: {
     fontSize: 20,
-    fontWeight: '800',
+    fontWeight: '700',
+    letterSpacing: -0.3,
     color: colors.text,
   },
   scroll: {
@@ -303,12 +299,12 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
   },
   sectionTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: colors.textSecondary,
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textMuted,
     textTransform: 'uppercase',
-    letterSpacing: 0.4,
-    marginTop: 14,
+    letterSpacing: 0.5,
+    marginTop: 18,
     marginBottom: 8,
     marginLeft: 4,
   },
@@ -326,11 +322,11 @@ const styles = StyleSheet.create({
     padding: 14,
   },
   optionSelected: {
-    backgroundColor: colors.surfaceMuted + '66',
+    backgroundColor: colors.surfaceMuted + '70',
   },
   optionTitle: {
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '600',
     color: colors.text,
   },
   optionDesc: {
@@ -339,9 +335,12 @@ const styles = StyleSheet.create({
     marginTop: 3,
     lineHeight: 17,
   },
+  tabular: {
+    fontVariant: ['tabular-nums'],
+  },
   divider: {
-    height: 1,
-    backgroundColor: colors.surfaceMuted,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.border,
   },
   switchRow: {
     flexDirection: 'row',
@@ -355,20 +354,12 @@ const styles = StyleSheet.create({
     gap: 12,
     padding: 14,
   },
-  infoCard: {
-    flexDirection: 'row',
-    gap: 10,
-    alignItems: 'flex-start',
-    backgroundColor: colors.successSoft,
-    padding: 14,
-    borderRadius: radius.md,
-    marginTop: 22,
-  },
-  infoText: {
-    flex: 1,
+  privacyFootnote: {
+    marginTop: 28,
+    marginBottom: 8,
+    textAlign: 'center',
     fontSize: 12,
-    lineHeight: 18,
-    color: colors.success,
+    color: colors.textMuted,
   },
   modalOverlay: {
     flex: 1,
@@ -431,7 +422,7 @@ const styles = StyleSheet.create({
   },
   sheetBtnGhostText: {
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '600',
     color: colors.primary,
   },
   sheetBtnPrimary: {
@@ -439,7 +430,7 @@ const styles = StyleSheet.create({
   },
   sheetBtnPrimaryText: {
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#FFFFFF',
   },
 });

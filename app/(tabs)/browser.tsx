@@ -231,19 +231,12 @@ export default function StoresScreen() {
       {/* Compact Safe-Area Header */}
       <View style={[styles.headerBar, { paddingTop: Math.max(insets.top, 8) + 6 }]}>
         <Text style={styles.headerTitle}>Mağazalar</Text>
+        <Text style={styles.headerSubtitle}>
+          Hesabını bağla, sepetini tek dokunuşla kaydet
+        </Text>
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {storeList.every((s) => statuses[s.id] !== 'connected') ? (
-          <View style={styles.introBanner}>
-            <Ionicons name="sparkles-outline" size={18} color={colors.primary} />
-            <Text style={styles.introText}>
-              Mağaza hesabına 1 kez giriş yap; alışverişini kendi mağaza uygulamasında yapıp
-              sepetini tek tıkla buraya kaydet.
-            </Text>
-          </View>
-        ) : null}
-
         {storeList.map((storeMeta) => {
           const storeId = storeMeta.id;
           const status = statuses[storeId] ?? 'unknown';
@@ -252,13 +245,7 @@ export default function StoresScreen() {
           const savedCount = cartCounts[storeId] ?? 0;
 
           return (
-            <View
-              key={storeId}
-              style={[
-                styles.storeCard,
-                { borderLeftWidth: 4, borderLeftColor: storeMeta.brandColor },
-              ]}
-            >
+            <View key={storeId} style={styles.storeCard}>
               <View style={styles.cardTop}>
                 <StoreIcon store={storeId} size={40} />
                 <View style={styles.cardMeta}>
@@ -293,11 +280,7 @@ export default function StoresScreen() {
               {isConnected ? (
                 <>
                   <Pressable
-                    style={[
-                      styles.primaryBtn,
-                      { backgroundColor: storeMeta.brandColor },
-                      isBusy && styles.btnDisabled,
-                    ]}
+                    style={[styles.primaryBtn, isBusy && styles.btnDisabled]}
                     onPress={() => startSilentCartImport(storeId)}
                     disabled={fetchingStore !== null}
                   >
@@ -319,14 +302,14 @@ export default function StoresScreen() {
                       style={styles.secondaryBtn}
                       onPress={() => handleOpenNativeApp(storeId)}
                     >
-                      <Ionicons name="open-outline" size={16} color={colors.text} />
+                      <Ionicons name="open-outline" size={15} color={colors.text} />
                       <Text style={styles.secondaryBtnText}>Uygulamayı Aç</Text>
                     </Pressable>
                     <Pressable
                       style={styles.secondaryBtn}
                       onPress={() => openLoginForStore(storeId, 'switch')}
                     >
-                      <Ionicons name="swap-horizontal-outline" size={16} color={colors.text} />
+                      <Ionicons name="swap-horizontal-outline" size={15} color={colors.text} />
                       <Text style={styles.secondaryBtnText}>Hesap Değiştir</Text>
                     </Pressable>
                   </View>
@@ -334,11 +317,13 @@ export default function StoresScreen() {
               ) : (
                 <>
                   <Pressable
-                    style={[styles.primaryBtn, { backgroundColor: storeMeta.brandColor }]}
+                    style={styles.primaryBtn}
                     onPress={() => openLoginForStore(storeId, 'login')}
                   >
-                    <Ionicons name="log-in-outline" size={19} color="#FFFFFF" />
-                    <Text style={styles.primaryBtnText}>{storeMeta.displayName} Hesabına Giriş Yap</Text>
+                    <Ionicons name="log-in-outline" size={18} color="#FFFFFF" />
+                    <Text style={styles.primaryBtnText}>
+                      {storeMeta.displayName} Hesabına Giriş Yap
+                    </Text>
                   </Pressable>
 
                   <View style={styles.secondaryRow}>
@@ -350,7 +335,7 @@ export default function StoresScreen() {
                       {isBusy ? (
                         <ActivityIndicator size="small" color={colors.primary} />
                       ) : (
-                        <Ionicons name="download-outline" size={16} color={colors.text} />
+                        <Ionicons name="download-outline" size={15} color={colors.text} />
                       )}
                       <Text style={styles.secondaryBtnText}>
                         {isBusy ? 'Kontrol Ediliyor...' : 'Sepeti Kontrol Et'}
@@ -360,7 +345,7 @@ export default function StoresScreen() {
                       style={styles.secondaryBtn}
                       onPress={() => handleOpenNativeApp(storeId)}
                     >
-                      <Ionicons name="open-outline" size={16} color={colors.text} />
+                      <Ionicons name="open-outline" size={15} color={colors.text} />
                       <Text style={styles.secondaryBtnText}>Uygulamayı Aç</Text>
                     </Pressable>
                   </View>
@@ -369,15 +354,6 @@ export default function StoresScreen() {
             </View>
           );
         })}
-
-        <View style={styles.tipCard}>
-          <Ionicons name="share-social-outline" size={18} color={colors.textSecondary} />
-          <Text style={styles.tipText}>
-            İpucu: Mağaza uygulamasında beğendiğin bir üründe{' '}
-            <Text style={styles.tipBold}>Paylaş → Sepetlerim</Text> diyerek tek dokunuşla istediğin
-            sepete ürün ekleyebilirsin.
-          </Text>
-        </View>
       </ScrollView>
 
       {/* Hidden 1x1 background WebView mounted ONLY while fetching cart items */}
@@ -552,34 +528,24 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     paddingHorizontal: 16,
     paddingBottom: 12,
-    borderBottomWidth: 1,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
   },
   headerTitle: {
     fontSize: 20,
-    fontWeight: '800',
+    fontWeight: '700',
+    letterSpacing: -0.3,
     color: colors.text,
+  },
+  headerSubtitle: {
+    fontSize: 13,
+    color: colors.textSecondary,
+    marginTop: 2,
   },
   content: {
     padding: 16,
-    gap: 14,
+    gap: 12,
     paddingBottom: 32,
-  },
-  introBanner: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    padding: 12,
-  },
-  introText: {
-    flex: 1,
-    fontSize: 12,
-    lineHeight: 18,
-    color: colors.textSecondary,
   },
   storeCard: {
     backgroundColor: colors.surface,
@@ -588,6 +554,11 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     padding: 15,
     gap: 12,
+    shadowColor: '#141413',
+    shadowOpacity: 0.03,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
   },
   cardTop: {
     flexDirection: 'row',
@@ -599,19 +570,20 @@ const styles = StyleSheet.create({
   },
   storeName: {
     fontSize: 16,
-    fontWeight: '800',
+    fontWeight: '600',
     color: colors.text,
   },
   storeSub: {
     fontSize: 12,
     color: colors.textSecondary,
     marginTop: 2,
+    fontVariant: ['tabular-nums'],
   },
   statusPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 10,
+    paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: radius.pill,
   },
@@ -622,21 +594,22 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
   },
   statusDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
   statusText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   primaryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingVertical: 13,
+    paddingVertical: 12,
     borderRadius: radius.md,
+    backgroundColor: colors.primary,
   },
   btnDisabled: {
     opacity: 0.7,
@@ -644,7 +617,7 @@ const styles = StyleSheet.create({
   primaryBtnText: {
     color: '#FFFFFF',
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   secondaryRow: {
     flexDirection: 'row',
@@ -664,26 +637,7 @@ const styles = StyleSheet.create({
   },
   secondaryBtnText: {
     fontSize: 12,
-    fontWeight: '700',
-    color: colors.text,
-  },
-  tipCard: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    backgroundColor: colors.surfaceMuted,
-    borderRadius: radius.md,
-    padding: 12,
-    marginTop: 4,
-  },
-  tipText: {
-    flex: 1,
-    fontSize: 12,
-    lineHeight: 18,
-    color: colors.textSecondary,
-  },
-  tipBold: {
-    fontWeight: '700',
+    fontWeight: '600',
     color: colors.text,
   },
   hiddenWebViewWrap: {
@@ -795,6 +749,6 @@ const styles = StyleSheet.create({
   toastAction: {
     color: '#FDBA74',
     fontSize: 13,
-    fontWeight: '800',
+    fontWeight: '600',
   },
 });

@@ -526,6 +526,19 @@ export default function SyncCartScreen() {
       {/* Stepper */}
       <View style={styles.stepperCard}>
         <View style={styles.stepperRow}>
+          <View style={styles.stepperTrack} pointerEvents="none">
+            <View
+              style={[
+                styles.stepperTrackFill,
+                {
+                  width:
+                    state.phase === 'completed'
+                      ? '100%'
+                      : `${(Math.min(activeStep, STEPS.length - 1) / (STEPS.length - 1)) * 100}%`,
+                },
+              ]}
+            />
+          </View>
           {STEPS.map((step, index) => {
             const done = state.phase === 'completed' || index < activeStep;
             const current = index === activeStep && state.phase !== 'completed';
@@ -536,8 +549,8 @@ export default function SyncCartScreen() {
                     styles.stepDot,
                     done && { backgroundColor: colors.success, borderColor: colors.success },
                     current && {
-                      backgroundColor: adapter.meta.brandColor,
-                      borderColor: adapter.meta.brandColor,
+                      backgroundColor: colors.primary,
+                      borderColor: colors.primary,
                     },
                   ]}
                 >
@@ -552,7 +565,7 @@ export default function SyncCartScreen() {
                 <Text
                   style={[
                     styles.stepLabel,
-                    (done || current) && { color: colors.text, fontWeight: '700' },
+                    (done || current) && { color: colors.text, fontWeight: '600' },
                   ]}
                 >
                   {step.label}
@@ -612,9 +625,9 @@ export default function SyncCartScreen() {
       {state.phase === 'completed' ? (
         <View style={styles.completedCard}>
           <View style={styles.completedHeader}>
-            <Ionicons name="checkmark-circle" size={26} color={colors.success} />
+            <Ionicons name="checkmark-circle" size={24} color={colors.success} />
             <View style={{ flex: 1 }}>
-              <Text style={styles.completedTitle}>Sepetiniz Hazır!</Text>
+              <Text style={styles.completedTitle}>Sepet hazır</Text>
               <Text style={styles.completedSub}>
                 {summary.added} eklendi
                 {summary.skipped > 0 ? ` • ${summary.skipped} atlandı` : ''}
@@ -623,14 +636,14 @@ export default function SyncCartScreen() {
             </View>
           </View>
           <Pressable
-            style={[styles.openAppBtn, { backgroundColor: adapter.meta.brandColor }]}
+            style={styles.openAppBtn}
             onPress={handleOpenStoreApp}
             disabled={openingApp}
           >
             <Text style={styles.openAppBtnText}>
               {adapter.meta.displayName} Uygulamasında Aç
             </Text>
-            <Ionicons name="open-outline" size={18} color="#FFFFFF" />
+            <Ionicons name="open-outline" size={17} color="#FFFFFF" />
           </Pressable>
         </View>
       ) : null}
@@ -795,18 +808,32 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingTop: 12,
     paddingBottom: 10,
-    borderBottomWidth: 1,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
     gap: 10,
   },
   stepperRow: {
+    position: 'relative',
     flexDirection: 'row',
     justifyContent: 'space-between',
+  },
+  stepperTrack: {
+    position: 'absolute',
+    top: 11,
+    left: '12.5%',
+    right: '12.5%',
+    height: 1.5,
+    backgroundColor: colors.border,
+  },
+  stepperTrackFill: {
+    height: 1.5,
+    backgroundColor: colors.success,
   },
   stepItem: {
     flex: 1,
     alignItems: 'center',
     gap: 4,
+    zIndex: 1,
   },
   stepDot: {
     width: 24,
@@ -814,14 +841,15 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1.5,
     borderColor: colors.border,
-    backgroundColor: colors.background,
+    backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
   stepNum: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '600',
     color: colors.textMuted,
+    fontVariant: ['tabular-nums'],
   },
   stepLabel: {
     fontSize: 11,
@@ -868,6 +896,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
     color: colors.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
   logChipPrimary: {
     flexDirection: 'row',
@@ -947,8 +976,8 @@ const styles = StyleSheet.create({
   completedCard: {
     backgroundColor: colors.successSoft,
     padding: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: '#BBF7D0',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
     gap: 10,
   },
   completedHeader: {
@@ -958,26 +987,28 @@ const styles = StyleSheet.create({
   },
   completedTitle: {
     fontSize: 16,
-    fontWeight: '800',
+    fontWeight: '700',
     color: colors.success,
   },
   completedSub: {
     fontSize: 12,
-    color: colors.text,
+    color: colors.textSecondary,
     marginTop: 2,
+    fontVariant: ['tabular-nums'],
   },
   openAppBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingVertical: 13,
+    paddingVertical: 12,
     borderRadius: radius.md,
+    backgroundColor: colors.primary,
   },
   openAppBtnText: {
     color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '700',
+    fontSize: 14,
+    fontWeight: '600',
   },
   errorBanner: {
     backgroundColor: colors.dangerSoft,
@@ -1022,12 +1053,13 @@ const styles = StyleSheet.create({
   },
   itemTitle: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '600',
     color: colors.text,
   },
   itemMeta: {
     fontSize: 11,
     color: colors.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
   itemStatusIcon: {
     width: 28,

@@ -389,7 +389,7 @@ export function syncReducer(state: SyncState, action: SyncAction): SyncState {
       return {
         ...state,
         phase: 'completed',
-        statusMessage: `Tamamlandı! ${summary.added}/${summary.total} ürün sepete eklendi.`,
+        statusMessage: `Aktarım tamamlandı · ${summary.added}/${summary.total} ürün sepete eklendi.`,
       };
     }
 

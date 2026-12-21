@@ -19,7 +19,7 @@ import { StoreBadge } from '@/components/StoreBadge';
 import { StoreIcon } from '@/components/StoreIcon';
 import { useCarts } from '@/context/CartsContext';
 import { isCartPriceStale } from '@/stores/priceChecker';
-import { getStoreAdapter, useStoreList } from '@/stores/registry';
+import { useStoreList } from '@/stores/registry';
 import type { SavedCart, StoreId } from '@/types/cart';
 import { colors, radius } from '@/theme/colors';
 import {
@@ -100,7 +100,6 @@ export default function CartsHomeScreen() {
   };
 
   const renderCart = ({ item }: { item: SavedCart }) => {
-    const adapter = getStoreAdapter(item.store);
     const totalQty = getCartTotalQuantity(item.items);
     const { total, pricedItemCount } = getCartEstimatedTotal(item.items);
     const comparison = getCartSavedPriceComparison(item.items);
@@ -109,11 +108,7 @@ export default function CartsHomeScreen() {
 
     return (
       <Pressable
-        style={({ pressed }) => [
-          styles.card,
-          item.isPinned && styles.cardPinned,
-          pressed && styles.cardPressed,
-        ]}
+        style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
         onPress={() => router.push(`/cart/${item.id}`)}
       >
         <View style={styles.cardHeader}>
@@ -141,8 +136,8 @@ export default function CartsHomeScreen() {
             >
               <Ionicons
                 name={item.isPinned ? 'star' : 'star-outline'}
-                size={19}
-                color={item.isPinned ? '#F59E0B' : colors.textMuted}
+                size={18}
+                color={item.isPinned ? '#D97706' : colors.textMuted}
               />
             </Pressable>
             <StoreBadge store={item.store} compact />
@@ -231,14 +226,14 @@ export default function CartsHomeScreen() {
             )}
           </View>
           <Pressable
-            style={[styles.goBtn, { backgroundColor: adapter.meta.brandColor }]}
+            style={styles.goBtn}
             onPress={(e) => {
               e.stopPropagation();
               handleGoToCart(item);
             }}
           >
             <Text style={styles.goBtnText}>Sepete Git</Text>
-            <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
+            <Ionicons name="arrow-forward" size={15} color="#FFFFFF" />
           </Pressable>
         </View>
       </Pressable>
@@ -328,7 +323,9 @@ export default function CartsHomeScreen() {
           ]}
           ListEmptyComponent={
             <View style={styles.emptyBox}>
-              <Text style={styles.emptyIcon}>🛒</Text>
+              <View style={styles.emptyIconCircle}>
+                <Ionicons name="bag-outline" size={24} color={colors.textSecondary} />
+              </View>
               <Text style={styles.emptyTitle}>
                 {filter === 'all' ? 'Henüz kayıtlı sepetiniz yok' : 'Bu mağazada sepet yok'}
               </Text>
@@ -391,12 +388,13 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     paddingHorizontal: 16,
     paddingBottom: 10,
-    borderBottomWidth: 1,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
   },
   headerTitle: {
     fontSize: 20,
-    fontWeight: '800',
+    fontWeight: '700',
+    letterSpacing: -0.3,
     color: colors.text,
   },
   headerActions: {
@@ -415,7 +413,7 @@ const styles = StyleSheet.create({
   },
   headerBtnGhostText: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '600',
     color: colors.primary,
   },
   headerBtnPrimary: {
@@ -429,7 +427,7 @@ const styles = StyleSheet.create({
   },
   headerBtnPrimaryText: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#FFFFFF',
   },
   filterScroll: {
@@ -456,8 +454,9 @@ const styles = StyleSheet.create({
   },
   filterText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '600',
     color: colors.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
   filterTextActive: {
     color: '#FFFFFF',
@@ -470,13 +469,14 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: colors.border,
   },
   storeFilterCount: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '600',
     color: colors.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
   actionBtnPrimary: {
     backgroundColor: colors.primary,
@@ -484,7 +484,7 @@ const styles = StyleSheet.create({
   actionBtnPrimaryText: {
     color: '#FFFFFF',
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   actionBtnSecondary: {
     backgroundColor: colors.surface,
@@ -494,7 +494,7 @@ const styles = StyleSheet.create({
   actionBtnSecondaryText: {
     color: colors.primary,
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   listContent: {
     paddingHorizontal: 16,
@@ -511,10 +511,11 @@ const styles = StyleSheet.create({
     padding: 14,
     borderWidth: 1,
     borderColor: colors.border,
-  },
-  cardPinned: {
-    borderColor: '#F59E0B88',
-    backgroundColor: '#FFFDF7',
+    shadowColor: '#141413',
+    shadowOpacity: 0.03,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
   },
   cardPressed: {
     opacity: 0.92,
@@ -540,17 +541,18 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   cardEmoji: {
-    fontSize: 26,
+    fontSize: 25,
   },
   cardTitle: {
-    fontSize: 16,
-    fontWeight: '700',
+    fontSize: 15,
+    fontWeight: '600',
     color: colors.text,
   },
   cardMeta: {
     fontSize: 12,
     color: colors.textSecondary,
     marginTop: 2,
+    fontVariant: ['tabular-nums'],
   },
   thumbStrip: {
     flexDirection: 'row',
@@ -558,8 +560,8 @@ const styles = StyleSheet.create({
     gap: 8,
     marginTop: 12,
     paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: colors.surfaceMuted,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
   },
   thumbSlot: {
     position: 'relative',
@@ -583,8 +585,9 @@ const styles = StyleSheet.create({
   },
   qtyChipText: {
     fontSize: 9,
-    fontWeight: '800',
+    fontWeight: '600',
     color: '#FFFFFF',
+    fontVariant: ['tabular-nums'],
   },
   moreThumbBadge: {
     width: 44,
@@ -598,8 +601,9 @@ const styles = StyleSheet.create({
   },
   moreThumbText: {
     fontSize: 12,
-    fontWeight: '800',
+    fontWeight: '600',
     color: colors.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
   previewThumbPlaceholder: {
     alignItems: 'center',
@@ -614,8 +618,8 @@ const styles = StyleSheet.create({
   cardFooter: {
     marginTop: 14,
     paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: colors.surfaceMuted,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -636,8 +640,9 @@ const styles = StyleSheet.create({
   },
   totalValue: {
     fontSize: 16,
-    fontWeight: '800',
+    fontWeight: '700',
     color: colors.text,
+    fontVariant: ['tabular-nums'],
   },
   diffPill: {
     paddingHorizontal: 6,
@@ -652,7 +657,8 @@ const styles = StyleSheet.create({
   },
   diffPillText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
   diffPillTextDown: {
     color: colors.success,
@@ -668,8 +674,9 @@ const styles = StyleSheet.create({
   },
   outOfStockBadgeText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '600',
     color: colors.danger,
+    fontVariant: ['tabular-nums'],
   },
   goBtn: {
     flexDirection: 'row',
@@ -678,11 +685,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 9,
     borderRadius: radius.md,
+    backgroundColor: colors.primary,
   },
   goBtnText: {
     color: '#FFFFFF',
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   center: {
     flex: 1,
@@ -697,13 +705,18 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
-  emptyIcon: {
-    fontSize: 44,
-    marginBottom: 10,
+  emptyIconCircle: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: colors.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
   },
   emptyTitle: {
-    fontSize: 17,
-    fontWeight: '700',
+    fontSize: 16,
+    fontWeight: '600',
     color: colors.text,
     marginBottom: 6,
     textAlign: 'center',

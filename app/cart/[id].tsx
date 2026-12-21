@@ -282,15 +282,24 @@ export default function CartDetailScreen() {
                   item.allowDifferentMerchant && styles.merchantPrefChipAllowed,
                 ]}
                 onPress={() => void toggleItemAllowDifferentMerchant(cart.id, item.id)}
-                hitSlop={4}
+                hitSlop={6}
               >
+                <Ionicons
+                  name={
+                    item.allowDifferentMerchant
+                      ? 'swap-horizontal-outline'
+                      : 'lock-closed-outline'
+                  }
+                  size={11}
+                  color={item.allowDifferentMerchant ? colors.primary : colors.textMuted}
+                />
                 <Text
                   style={[
                     styles.merchantPrefChipText,
                     item.allowDifferentMerchant && styles.merchantPrefChipTextAllowed,
                   ]}
                 >
-                  {item.allowDifferentMerchant ? 'Farklı satıcı açık' : 'Satıcı sabit 🔒'}
+                  {item.allowDifferentMerchant ? 'Farklı satıcı açık' : 'Satıcı sabit'}
                 </Text>
               </Pressable>
             </View>
@@ -432,7 +441,6 @@ export default function CartDetailScreen() {
         <Pressable
           style={[
             styles.syncBtn,
-            { backgroundColor: adapter.meta.brandColor },
             cart.items.length === 0 && styles.syncBtnDisabled,
           ]}
           onPress={handleStartSync}
@@ -440,7 +448,7 @@ export default function CartDetailScreen() {
           <Text style={styles.syncBtnText} numberOfLines={1}>
             Sepete Git ({adapter.meta.displayName}&apos;da Aç)
           </Text>
-          <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
+          <Ionicons name="arrow-forward" size={17} color="#FFFFFF" />
         </Pressable>
       </View>
 
@@ -531,6 +539,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: colors.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
   priceRefreshStrip: {
     flexDirection: 'row',
@@ -563,7 +572,7 @@ const styles = StyleSheet.create({
   },
   refreshPricesBtnText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '600',
     color: colors.primary,
   },
   addActions: {
@@ -584,7 +593,7 @@ const styles = StyleSheet.create({
   },
   addBtnPrimaryText: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#FFFFFF',
   },
   addBtnSecondary: {
@@ -594,7 +603,7 @@ const styles = StyleSheet.create({
   },
   addBtnSecondaryText: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '600',
     color: colors.primary,
   },
   itemCard: {
@@ -605,6 +614,11 @@ const styles = StyleSheet.create({
     padding: 12,
     borderWidth: 1,
     borderColor: colors.border,
+    shadowColor: '#141413',
+    shadowOpacity: 0.025,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 1,
   },
   itemImage: {
     width: 72,
@@ -644,16 +658,14 @@ const styles = StyleSheet.create({
   },
   merchantChangedPill: {
     backgroundColor: '#FEF3C7',
-    borderColor: '#F59E0B',
-    borderWidth: 1,
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: radius.pill,
   },
   merchantChangedPillText: {
     fontSize: 11,
-    fontWeight: '700',
-    color: '#B45309',
+    fontWeight: '600',
+    color: '#92400E',
   },
   itemMetaRow: {
     flexDirection: 'row',
@@ -673,6 +685,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: colors.primary,
+    fontVariant: ['tabular-nums'],
   },
   itemPriceMuted: {
     fontSize: 12,
@@ -686,7 +699,7 @@ const styles = StyleSheet.create({
   },
   outOfStockText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '600',
     color: colors.danger,
   },
   priceDeltaRow: {
@@ -699,6 +712,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: colors.textMuted,
     textDecorationLine: 'line-through',
+    fontVariant: ['tabular-nums'],
   },
   deltaPill: {
     paddingHorizontal: 6,
@@ -713,7 +727,8 @@ const styles = StyleSheet.create({
   },
   deltaPillText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
   deltaPillTextDown: {
     color: colors.success,
@@ -736,23 +751,24 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   merchantPrefChip: {
-    paddingHorizontal: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 7,
     paddingVertical: 4,
     borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.background,
+    backgroundColor: 'transparent',
   },
   merchantPrefChipAllowed: {
-    borderColor: colors.primary,
     backgroundColor: colors.surfaceMuted,
   },
   merchantPrefChipText: {
     fontSize: 11,
-    fontWeight: '600',
-    color: colors.textSecondary,
+    fontWeight: '500',
+    color: colors.textMuted,
   },
   merchantPrefChipTextAllowed: {
+    fontWeight: '600',
     color: colors.primary,
   },
   stepper: {
@@ -776,8 +792,9 @@ const styles = StyleSheet.create({
     minWidth: 24,
     textAlign: 'center',
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '600',
     color: colors.text,
+    fontVariant: ['tabular-nums'],
   },
   deleteBtn: {
     padding: 4,
@@ -808,12 +825,17 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     backgroundColor: colors.surface,
-    borderTopWidth: 1,
+    borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border,
     paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: 22,
     gap: 10,
+    shadowColor: '#141413',
+    shadowOpacity: 0.04,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: -2 },
+    elevation: 4,
   },
   footerInfoBlock: {
     gap: 2,
@@ -827,6 +849,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     textAlign: 'right',
+    fontVariant: ['tabular-nums'],
   },
   footerDiffDown: {
     color: colors.success,
@@ -840,16 +863,18 @@ const styles = StyleSheet.create({
   },
   footerValue: {
     fontSize: 18,
-    fontWeight: '800',
+    fontWeight: '700',
     color: colors.text,
+    fontVariant: ['tabular-nums'],
   },
   syncBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingVertical: 14,
+    paddingVertical: 13,
     borderRadius: radius.md,
+    backgroundColor: colors.primary,
   },
   syncBtnDisabled: {
     opacity: 0.45,
@@ -857,7 +882,7 @@ const styles = StyleSheet.create({
   syncBtnText: {
     color: '#FFFFFF',
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   missing: {
     flex: 1,
