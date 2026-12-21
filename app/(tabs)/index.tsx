@@ -257,8 +257,8 @@ export default function CartsHomeScreen() {
                   style={[styles.emptyBtn, styles.actionBtnSecondary]}
                   onPress={() => router.navigate('/(tabs)/browser')}
                 >
-                  <Ionicons name="globe-outline" size={17} color={colors.primary} />
-                  <Text style={styles.actionBtnSecondaryText}>Tarayıcıdan Sepeti Çek</Text>
+                  <Ionicons name="storefront-outline" size={17} color={colors.primary} />
+                  <Text style={styles.actionBtnSecondaryText}>Mağazadan Sepeti Çek</Text>
                 </Pressable>
               </View>
             </View>

@@ -42,10 +42,10 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="browser"
         options={{
-          title: 'Tarayıcı',
+          title: 'Mağazalar',
           headerShown: false,
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="globe-outline" size={size} color={typeof color === 'string' ? color : colors.primary} />
+            <Ionicons name="storefront-outline" size={size} color={typeof color === 'string' ? color : colors.primary} />
           ),
         }}
       />

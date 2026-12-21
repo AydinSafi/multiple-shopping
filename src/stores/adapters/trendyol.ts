@@ -20,6 +20,7 @@ export const trendyolAdapter: StoreAdapter = {
     brandColor: colors.trendyol,
     brandBg: colors.trendyolSoft,
     homeUrl: 'https://www.trendyol.com',
+    loginUrl: 'https://www.trendyol.com/giris',
     cartUrl: 'https://www.trendyol.com/sepetim',
     appDeepLinkUrl: 'https://www.trendyol.com/sepetim',
     appSchemeUrl: 'ty://sepet',

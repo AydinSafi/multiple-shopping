@@ -7,6 +7,7 @@ export interface StoreMetadata {
   brandColor: string;
   brandBg: string;
   homeUrl: string;
+  loginUrl: string;
   cartUrl: string;
   appDeepLinkUrl: string;
   appSchemeUrl: string;

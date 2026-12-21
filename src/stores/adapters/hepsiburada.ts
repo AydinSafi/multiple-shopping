@@ -20,6 +20,7 @@ export const hepsiburadaAdapter: StoreAdapter = {
     brandColor: colors.hepsiburada,
     brandBg: colors.hepsiburadaSoft,
     homeUrl: 'https://www.hepsiburada.com',
+    loginUrl: 'https://giris.hepsiburada.com',
     cartUrl: 'https://checkout.hepsiburada.com/sepetim',
     appDeepLinkUrl: 'https://checkout.hepsiburada.com/sepetim',
     appSchemeUrl: 'hepsiburada://cart',

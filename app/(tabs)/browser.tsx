@@ -1,115 +1,81 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  BackHandler,
+  Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { Ionicons } from '@expo/vector-icons';
-import { CartSwitcherModal } from '@/components/CartSwitcherModal';
 import { ImportCartModal } from '@/components/ImportCartModal';
-import { PickCartModal } from '@/components/PickCartModal';
 import { StoreIcon } from '@/components/StoreIcon';
 import { useCarts } from '@/context/CartsContext';
+import { asyncStorageDriver } from '@/storage/storageDriver';
 import { getStoreAdapter, openNativeStoreCart, STORE_LIST } from '@/stores/registry';
 import { MOBILE_BROWSER_USER_AGENT } from '@/stores/webviewConfig';
 import type { ExtractedCartItem, WebViewBridgeMessage } from '@/stores/types';
 import type { StoreId } from '@/types/cart';
 import { colors, radius } from '@/theme/colors';
 
-function isStoreHomeUrl(store: StoreId, rawUrl: string): boolean {
-  if (!rawUrl) return true;
-  try {
-    const parsed = new URL(rawUrl);
-    const host = parsed.hostname.toLowerCase();
-    const path = parsed.pathname.replace(/\/+$/, '') || '/';
-    if (store === 'trendyol') {
-      return host.includes('trendyol.com') && (path === '/' || path === '/anasayfa');
-    }
-    return host.includes('hepsiburada.com') && (path === '/' || path === '/anasayfa');
-  } catch {
-    return false;
-  }
+type ConnectionStatus = 'unknown' | 'connected' | 'disconnected';
+
+const AUTH_STATUS_KEY = '@multipleshopping/store_connection_status_v1';
+
+interface LoginModalState {
+  store: StoreId;
+  mode: 'login' | 'switch' | 'verify';
+  initialUrl: string;
 }
 
-interface TabNavState {
-  url: string;
-  canGoBack: boolean;
-  canGoForward: boolean;
-  loading: boolean;
-  progress: number;
-}
-
-const STORE_SOURCES: Record<StoreId, { uri: string }> = {
-  trendyol: { uri: getStoreAdapter('trendyol').meta.homeUrl },
-  hepsiburada: { uri: getStoreAdapter('hepsiburada').meta.homeUrl },
-};
-
-function createInitialTabStates(): Record<StoreId, TabNavState> {
-  return {
-    trendyol: {
-      url: getStoreAdapter('trendyol').meta.homeUrl,
-      canGoBack: false,
-      canGoForward: false,
-      loading: false,
-      progress: 0,
-    },
-    hepsiburada: {
-      url: getStoreAdapter('hepsiburada').meta.homeUrl,
-      canGoBack: false,
-      canGoForward: false,
-      loading: false,
-      progress: 0,
-    },
-  };
-}
-
-export default function BrowserScreen() {
+export default function StoresScreen() {
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ store?: string }>();
-  const initialStore: StoreId = params.store === 'hepsiburada' ? 'hepsiburada' : 'trendyol';
-
   const { carts } = useCarts();
-  const webViewRefs = useRef<Record<StoreId, WebView<object> | null>>({
-    trendyol: null,
-    hepsiburada: null,
-  });
 
-  const [activeStore, setActiveStore] = useState<StoreId>(initialStore);
-  const [mountedStores, setMountedStores] = useState<Record<StoreId, boolean>>({
-    trendyol: initialStore === 'trendyol',
-    hepsiburada: initialStore === 'hepsiburada',
+  const [statuses, setStatuses] = useState<Record<StoreId, ConnectionStatus>>({
+    trendyol: 'unknown',
+    hepsiburada: 'unknown',
   });
-  const [tabStates, setTabStates] = useState<Record<StoreId, TabNavState>>(createInitialTabStates);
-  const [extractingStore, setExtractingStore] = useState<StoreId | null>(null);
-  const [pendingExtractCartStore, setPendingExtractCartStore] = useState<StoreId | null>(null);
+  const [fetchingStore, setFetchingStore] = useState<StoreId | null>(null);
+  const [loginModal, setLoginModal] = useState<LoginModalState | null>(null);
+  const [loginLoading, setLoginLoading] = useState(false);
 
   const [importedStore, setImportedStore] = useState<StoreId>('trendyol');
   const [importedItems, setImportedItems] = useState<ExtractedCartItem[]>([]);
   const [showImportModal, setShowImportModal] = useState(false);
-  const [showCartSwitcher, setShowCartSwitcher] = useState(false);
-  const [pendingProduct, setPendingProduct] = useState<{
-    store: StoreId;
-    item: ExtractedCartItem;
-  } | null>(null);
 
-  const selectStore = (storeId: StoreId) => {
-    setActiveStore(storeId);
-    setMountedStores((prev) => (prev[storeId] ? prev : { ...prev, [storeId]: true }));
-  };
+  const bgWebViewRef = useRef<WebView<object>>(null);
+  const loginWebViewRef = useRef<WebView<object>>(null);
+  const bgRequestedRef = useRef<boolean>(false);
+  const bgTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Switch active tab smoothly when navigated with ?store=hepsiburada|trendyol
+  // Hydrate persisted connection hints without mounting any WebView
   useEffect(() => {
-    if (params.store === 'trendyol' || params.store === 'hepsiburada') {
-      selectStore(params.store);
-    }
-  }, [params.store]);
+    asyncStorageDriver
+      .getItem(AUTH_STATUS_KEY)
+      .then((raw) => {
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as Partial<Record<StoreId, ConnectionStatus>>;
+        setStatuses((prev) => ({
+          trendyol: parsed.trendyol ?? prev.trendyol,
+          hepsiburada: parsed.hepsiburada ?? prev.hepsiburada,
+        }));
+      })
+      .catch(() => {});
+  }, []);
+
+  const persistStatus = (store: StoreId, status: ConnectionStatus) => {
+    setStatuses((prev) => {
+      const next = { ...prev, [store]: status };
+      void asyncStorageDriver.setItem(AUTH_STATUS_KEY, JSON.stringify(next));
+      return next;
+    });
+  };
 
   const cartCounts = useMemo(() => {
     let trendyol = 0;
@@ -121,60 +87,63 @@ export default function BrowserScreen() {
     return { trendyol, hepsiburada };
   }, [carts]);
 
-  const adapter = getStoreAdapter(activeStore);
-  const activeTab = tabStates[activeStore];
-  const isProductPage = adapter.isProductPageUrl(activeTab.url);
-  const isCartPage = adapter.isCartPageUrl(activeTab.url);
-  const isExtracting = extractingStore === activeStore;
-
-  const updateTabState = (storeId: StoreId, patch: Partial<TabNavState>) => {
-    setTabStates((prev) => {
-      const current = prev[storeId];
-      let changed = false;
-      for (const key of Object.keys(patch) as (keyof TabNavState)[]) {
-        if (current[key] !== patch[key]) {
-          changed = true;
-          break;
-        }
-      }
-      if (!changed) return prev;
-      return {
-        ...prev,
-        [storeId]: {
-          ...current,
-          ...patch,
-        },
-      };
-    });
-  };
-
-  const navigateTo = (storeId: StoreId, url: string) => {
-    webViewRefs.current[storeId]?.injectJavaScript(
-      `window.location.href = ${JSON.stringify(url)}; true;`
-    );
-  };
-
-  const handleCaptureCart = () => {
-    const storeId = activeStore;
-    const storeAdapter = getStoreAdapter(storeId);
-    if (!storeAdapter.isCartPageUrl(tabStates[storeId].url)) {
-      setPendingExtractCartStore(storeId);
-      setExtractingStore(storeId);
-      navigateTo(storeId, storeAdapter.meta.cartUrl);
-      return;
+  const stopBgFetch = () => {
+    if (bgTimeoutRef.current) {
+      clearTimeout(bgTimeoutRef.current);
+      bgTimeoutRef.current = null;
     }
-    setExtractingStore(storeId);
-    webViewRefs.current[storeId]?.injectJavaScript(storeAdapter.buildReadCartScript());
+    bgRequestedRef.current = false;
+    setFetchingStore(null);
   };
 
-  const handleCaptureProduct = () => {
-    const storeId = activeStore;
-    const storeAdapter = getStoreAdapter(storeId);
-    setExtractingStore(storeId);
-    webViewRefs.current[storeId]?.injectJavaScript(storeAdapter.buildReadProductScript());
+  useEffect(() => {
+    return () => {
+      if (bgTimeoutRef.current) clearTimeout(bgTimeoutRef.current);
+    };
+  }, []);
+
+  const openLoginForStore = (store: StoreId, mode: 'login' | 'switch' | 'verify') => {
+    const adapter = getStoreAdapter(store);
+    const initialUrl =
+      mode === 'verify'
+        ? adapter.meta.cartUrl
+        : mode === 'switch'
+          ? adapter.meta.homeUrl
+          : adapter.meta.loginUrl;
+    setLoginLoading(true);
+    setLoginModal({ store, mode, initialUrl });
   };
 
-  const handleMessage = (storeId: StoreId, event: WebViewMessageEvent) => {
+  const startSilentCartImport = (store: StoreId) => {
+    if (fetchingStore) return;
+    bgRequestedRef.current = false;
+    setFetchingStore(store);
+
+    // Safety timeout so a stalled network never leaves a spinner hanging
+    bgTimeoutRef.current = setTimeout(() => {
+      stopBgFetch();
+      Alert.alert(
+        'Sepet Alınamadı',
+        `${getStoreAdapter(store).meta.displayName} sepetine şu an ulaşılamadı. Oturumunuz düşmüş olabilir, giriş ekranını açmak ister misiniz?`,
+        [
+          { text: 'Vazgeç', style: 'cancel' },
+          { text: 'Giriş Yap', onPress: () => openLoginForStore(store, 'login') },
+        ]
+      );
+    }, 12000);
+  };
+
+  const handleOpenNativeApp = async (store: StoreId) => {
+    const result = await openNativeStoreCart(store);
+    if (!result.opened) {
+      Alert.alert(
+        'Uygulama Açılamadı',
+        `${getStoreAdapter(store).meta.displayName} uygulaması bu cihazda açılamadı.`
+      );
+    }
+  };
+
+  const handleBgMessage = (store: StoreId, event: WebViewMessageEvent) => {
     let msg: WebViewBridgeMessage;
     try {
       msg = JSON.parse(event.nativeEvent.data) as WebViewBridgeMessage;
@@ -183,297 +152,334 @@ export default function BrowserScreen() {
     }
 
     if (msg.type === 'cart_items') {
-      setExtractingStore((prev) => (prev === storeId ? null : prev));
-      setPendingExtractCartStore((prev) => (prev === storeId ? null : prev));
+      stopBgFetch();
+      persistStatus(store, 'connected');
       if (msg.items.length === 0) {
         Alert.alert(
-          'Ürün Bulunamadı',
-          'Sepet sayfasında ürün algılanamadı. Giriş yaptığınızdan ve sepetin tamamen yüklendiğinden emin olup tekrar deneyin.'
+          'Sepet Boş',
+          `${getStoreAdapter(store).meta.displayName} hesabınızdaki aktif sepette şu an ürün görünmüyor.`
         );
         return;
       }
-      setImportedStore(storeId);
+      setImportedStore(store);
       setImportedItems(
-        msg.items.map((it) => ({
-          ...it,
-          imageUrl: typeof it.imageUrl === 'string' ? it.imageUrl : null,
+        msg.items.map((item) => ({
+          ...item,
+          imageUrl: typeof item.imageUrl === 'string' ? item.imageUrl : null,
         }))
       );
       setShowImportModal(true);
-    } else if (msg.type === 'product_info') {
-      setExtractingStore((prev) => (prev === storeId ? null : prev));
-      if (!msg.item) {
-        Alert.alert('Okunamadı', 'Ürün bilgisi sayfadan okunamadı.');
-        return;
-      }
-      setPendingProduct({
-        store: storeId,
-        item: {
-          ...msg.item,
-          imageUrl: typeof msg.item.imageUrl === 'string' ? msg.item.imageUrl : null,
-        },
-      });
     } else if (msg.type === 'error') {
-      setExtractingStore((prev) => (prev === storeId ? null : prev));
-      setPendingExtractCartStore((prev) => (prev === storeId ? null : prev));
-      Alert.alert('Bilgi', msg.message);
+      stopBgFetch();
+      Alert.alert('Doğrulama Gerekli', msg.message, [
+        { text: 'Kapat', style: 'cancel' },
+        { text: 'Doğrulamayı Aç', onPress: () => openLoginForStore(store, 'verify') },
+      ]);
     }
   };
 
-  const handleOpenNativeApp = async () => {
-    setShowCartSwitcher(false);
-    const result = await openNativeStoreCart(activeStore);
-    if (!result.opened) {
+  const handleLoginModalMessage = (store: StoreId, event: WebViewMessageEvent) => {
+    let msg: WebViewBridgeMessage;
+    try {
+      msg = JSON.parse(event.nativeEvent.data) as WebViewBridgeMessage;
+    } catch {
+      return;
+    }
+
+    if (msg.type === 'auth_status' && msg.loggedIn) {
+      persistStatus(store, 'connected');
+      setLoginModal(null);
       Alert.alert(
-        'Uygulama Açılamadı',
-        `${adapter.meta.displayName} uygulaması bu cihazda açılamadı.`
+        'Hesap Bağlandı',
+        `${getStoreAdapter(store).meta.displayName} oturumunuz kaydedildi. Artık "Mevcut Sepeti Kaydet" ile sepetinizi tek tıkla çekebilirsiniz.`
       );
     }
   };
 
-  const activeNavRef = useRef({ activeStore, canGoBack: activeTab.canGoBack, url: activeTab.url });
-  activeNavRef.current = { activeStore, canGoBack: activeTab.canGoBack, url: activeTab.url };
+  const bgSource = useMemo(
+    () => (fetchingStore ? { uri: getStoreAdapter(fetchingStore).meta.cartUrl } : undefined),
+    [fetchingStore]
+  );
 
-  // Android Back button: navigate back inside WebView unless we're on the store's home page
-  useFocusEffect(
-    useCallback(() => {
-      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-        const { activeStore: currentStore, canGoBack, url } = activeNavRef.current;
-        if (canGoBack && !isStoreHomeUrl(currentStore, url)) {
-          webViewRefs.current[currentStore]?.goBack();
-          return true;
-        }
-        return false;
-      });
-      return () => sub.remove();
-    }, [])
+  const loginModalSource = useMemo(
+    () => (loginModal ? { uri: loginModal.initialUrl } : undefined),
+    [loginModal?.store, loginModal?.initialUrl]
   );
 
   return (
     <View style={styles.container}>
-      {/* Single ultra-slim top bar: store icons on left, 3 minimal nav icons on right */}
-      <View style={[styles.topBar, { paddingTop: Math.max(insets.top, 8) + 4 }]}>
-        <View style={styles.storeSwitcher}>
-          {STORE_LIST.map((item) => {
-            const active = activeStore === item.id;
-            const count = cartCounts[item.id];
-            return (
-              <Pressable
-                key={item.id}
-                style={[
-                  styles.storeIconBtn,
-                  active
-                    ? { borderColor: item.brandColor, backgroundColor: item.brandBg }
-                    : styles.storeIconBtnInactive,
-                ]}
-                onPress={() => selectStore(item.id)}
-                accessibilityLabel={item.displayName}
-              >
-                <StoreIcon store={item.id} size={26} />
-                {count > 0 ? (
-                  <View style={styles.countBadge}>
-                    <Text style={styles.countBadgeText}>{count}</Text>
-                  </View>
-                ) : null}
-              </Pressable>
-            );
-          })}
-        </View>
-
-        <View style={styles.navControls}>
-          <Pressable
-            style={[styles.iconBtn, !activeTab.canGoBack && styles.iconDisabled]}
-            disabled={!activeTab.canGoBack}
-            onPress={() => webViewRefs.current[activeStore]?.goBack()}
-            accessibilityLabel="Geri"
-          >
-            <Ionicons name="chevron-back" size={20} color={colors.text} />
-          </Pressable>
-          <Pressable
-            style={styles.iconBtn}
-            onPress={() => webViewRefs.current[activeStore]?.reload()}
-            accessibilityLabel="Yenile"
-          >
-            <Ionicons name="refresh" size={18} color={colors.text} />
-          </Pressable>
-          <Pressable
-            style={[styles.cartIconBtn, { backgroundColor: adapter.meta.brandBg }]}
-            onPress={() => navigateTo(activeStore, adapter.meta.cartUrl)}
-            accessibilityLabel="Sepetim"
-          >
-            <Ionicons name="cart-outline" size={19} color={adapter.meta.brandColor} />
-          </Pressable>
-        </View>
+      {/* Compact Safe-Area Header */}
+      <View style={[styles.headerBar, { paddingTop: Math.max(insets.top, 8) + 6 }]}>
+        <Text style={styles.headerTitle}>Mağazalar</Text>
       </View>
 
-      <View style={styles.progressTrack}>
-        {activeTab.loading && activeTab.progress < 1 ? (
-          <View
-            style={[
-              styles.progressFill,
-              {
-                backgroundColor: adapter.meta.brandColor,
-                width: `${Math.max(8, Math.round(activeTab.progress * 100))}%`,
-              },
-            ]}
-          />
-        ) : null}
-      </View>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <View style={styles.introBanner}>
+          <Ionicons name="sparkles-outline" size={18} color={colors.primary} />
+          <Text style={styles.introText}>
+            Mağaza hesabına 1 kez giriş yap; alışverişini normal Trendyol/Hepsiburada uygulamasında
+            yapıp sepetini tek tıkla buraya kaydet.
+          </Text>
+        </View>
 
-      {/* Lazy-mounted persistent WebViews: each store loads on first visit and stays alive */}
-      <View style={styles.webViewStack}>
         {STORE_LIST.map((storeMeta) => {
           const storeId = storeMeta.id;
-          if (!mountedStores[storeId]) return null;
-          const storeAdapter = getStoreAdapter(storeId);
-          const isActive = activeStore === storeId;
+          const status = statuses[storeId];
+          const isConnected = status === 'connected';
+          const isBusy = fetchingStore === storeId;
+          const savedCount = cartCounts[storeId];
 
           return (
-            <View
-              key={storeId}
-              pointerEvents={isActive ? 'auto' : 'none'}
-              style={[
-                styles.webViewLayer,
-                isActive ? styles.webViewLayerActive : styles.webViewLayerHidden,
-              ]}
-            >
-              <WebView<object>
-                ref={(ref) => {
-                  webViewRefs.current[storeId] = ref;
-                }}
-                source={STORE_SOURCES[storeId]}
-                style={styles.webview}
-                userAgent={MOBILE_BROWSER_USER_AGENT}
-                injectedJavaScript={storeAdapter.buildCleanUiScript()}
-                javaScriptEnabled
-                domStorageEnabled
-                cacheEnabled
-                cacheMode="LOAD_DEFAULT"
-                mixedContentMode="compatibility"
-                sharedCookiesEnabled
-                thirdPartyCookiesEnabled
-                setSupportMultipleWindows={false}
-                allowsInlineMediaPlayback
-                overScrollMode="never"
-                allowsBackForwardNavigationGestures
-                onMessage={(event) => handleMessage(storeId, event)}
-                onNavigationStateChange={(nav) => {
-                  updateTabState(storeId, {
-                    url: nav.url,
-                    canGoBack: nav.canGoBack,
-                    canGoForward: nav.canGoForward,
-                  });
-                }}
-                onLoadProgress={({ nativeEvent }) => {
-                  updateTabState(storeId, {
-                    progress: nativeEvent.progress,
-                    loading: nativeEvent.progress < 1,
-                  });
-                }}
-                onLoadStart={() => updateTabState(storeId, { loading: true, progress: 0.08 })}
-                onLoadEnd={(e) => {
-                  const loadedUrl = e.nativeEvent.url;
-                  updateTabState(storeId, { loading: false, progress: 1, url: loadedUrl });
-                  webViewRefs.current[storeId]?.injectJavaScript(storeAdapter.buildCleanUiScript());
-                  if (pendingExtractCartStore === storeId && storeAdapter.isCartPageUrl(loadedUrl)) {
-                    setTimeout(() => {
-                      webViewRefs.current[storeId]?.injectJavaScript(
-                        storeAdapter.buildReadCartScript()
-                      );
-                    }, 900);
-                  }
-                }}
-              />
+            <View key={storeId} style={styles.storeCard}>
+              <View style={styles.cardTop}>
+                <StoreIcon store={storeId} size={40} />
+                <View style={styles.cardMeta}>
+                  <Text style={styles.storeName}>{storeMeta.displayName}</Text>
+                  <Text style={styles.storeSub}>
+                    {savedCount > 0 ? `${savedCount} kayıtlı sepet` : 'Henüz kayıtlı sepet yok'}
+                  </Text>
+                </View>
+                <View
+                  style={[
+                    styles.statusPill,
+                    isConnected ? styles.statusPillConnected : styles.statusPillIdle,
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.statusDot,
+                      { backgroundColor: isConnected ? colors.success : colors.textMuted },
+                    ]}
+                  />
+                  <Text
+                    style={[
+                      styles.statusText,
+                      { color: isConnected ? colors.success : colors.textSecondary },
+                    ]}
+                  >
+                    {isConnected ? 'Bağlı' : 'Bağlı Değil'}
+                  </Text>
+                </View>
+              </View>
+
+              {isConnected ? (
+                <>
+                  <Pressable
+                    style={[
+                      styles.primaryBtn,
+                      { backgroundColor: storeMeta.brandColor },
+                      isBusy && styles.btnDisabled,
+                    ]}
+                    onPress={() => startSilentCartImport(storeId)}
+                    disabled={fetchingStore !== null}
+                  >
+                    {isBusy ? (
+                      <>
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                        <Text style={styles.primaryBtnText}>Sepet Okunuyor...</Text>
+                      </>
+                    ) : (
+                      <>
+                        <Ionicons name="download-outline" size={18} color="#FFFFFF" />
+                        <Text style={styles.primaryBtnText}>Mevcut Sepeti Kaydet</Text>
+                      </>
+                    )}
+                  </Pressable>
+
+                  <View style={styles.secondaryRow}>
+                    <Pressable
+                      style={styles.secondaryBtn}
+                      onPress={() => handleOpenNativeApp(storeId)}
+                    >
+                      <Ionicons name="open-outline" size={16} color={colors.text} />
+                      <Text style={styles.secondaryBtnText}>Uygulamayı Aç</Text>
+                    </Pressable>
+                    <Pressable
+                      style={styles.secondaryBtn}
+                      onPress={() => openLoginForStore(storeId, 'switch')}
+                    >
+                      <Ionicons name="swap-horizontal-outline" size={16} color={colors.text} />
+                      <Text style={styles.secondaryBtnText}>Hesap Değiştir</Text>
+                    </Pressable>
+                  </View>
+                </>
+              ) : (
+                <>
+                  <Pressable
+                    style={[styles.primaryBtn, { backgroundColor: storeMeta.brandColor }]}
+                    onPress={() => openLoginForStore(storeId, 'login')}
+                  >
+                    <Ionicons name="log-in-outline" size={19} color="#FFFFFF" />
+                    <Text style={styles.primaryBtnText}>{storeMeta.displayName} Hesabına Giriş Yap</Text>
+                  </Pressable>
+
+                  <View style={styles.secondaryRow}>
+                    <Pressable
+                      style={styles.secondaryBtn}
+                      onPress={() => startSilentCartImport(storeId)}
+                      disabled={fetchingStore !== null}
+                    >
+                      {isBusy ? (
+                        <ActivityIndicator size="small" color={colors.primary} />
+                      ) : (
+                        <Ionicons name="download-outline" size={16} color={colors.text} />
+                      )}
+                      <Text style={styles.secondaryBtnText}>
+                        {isBusy ? 'Kontrol Ediliyor...' : 'Sepeti Kontrol Et'}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      style={styles.secondaryBtn}
+                      onPress={() => handleOpenNativeApp(storeId)}
+                    >
+                      <Ionicons name="open-outline" size={16} color={colors.text} />
+                      <Text style={styles.secondaryBtnText}>Uygulamayı Aç</Text>
+                    </Pressable>
+                  </View>
+                </>
+              )}
             </View>
           );
         })}
-      </View>
 
-      <View style={styles.bottomBar}>
-        <Pressable
-          style={[styles.bottomBtn, styles.bottomBtnOutline]}
-          onPress={() => setShowCartSwitcher(true)}
-        >
-          <Ionicons name="albums-outline" size={17} color={colors.primary} />
-          <Text style={[styles.bottomBtnText, { color: colors.primary }]} numberOfLines={1}>
-            Sepetler ({cartCounts[activeStore]})
+        <View style={styles.tipCard}>
+          <Ionicons name="share-social-outline" size={18} color={colors.textSecondary} />
+          <Text style={styles.tipText}>
+            İpucu: Trendyol veya Hepsiburada uygulamasında beğendiğin bir üründe{' '}
+            <Text style={styles.tipBold}>Paylaş → Sepetlerim</Text> diyerek tek dokunuşla istediğin
+            sepete ürün ekleyebilirsin.
           </Text>
-        </Pressable>
+        </View>
+      </ScrollView>
 
-        {isProductPage ? (
-          <Pressable
-            style={[styles.bottomBtn, { backgroundColor: adapter.meta.brandColor }]}
-            onPress={handleCaptureProduct}
-            disabled={isExtracting}
-          >
-            {isExtracting ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
-            ) : (
-              <Ionicons name="bookmark-outline" size={17} color="#FFFFFF" />
-            )}
-            <Text style={styles.bottomBtnText} numberOfLines={1}>
-              Ürünü Kaydet
-            </Text>
-          </Pressable>
-        ) : null}
+      {/* Hidden 1x1 background WebView mounted ONLY while fetching cart items */}
+      {fetchingStore && bgSource ? (
+        <View pointerEvents="none" style={styles.hiddenWebViewWrap}>
+          <WebView<object>
+            ref={bgWebViewRef}
+            source={bgSource}
+            userAgent={MOBILE_BROWSER_USER_AGENT}
+            javaScriptEnabled
+            domStorageEnabled
+            sharedCookiesEnabled
+            thirdPartyCookiesEnabled
+            onMessage={(e) => handleBgMessage(fetchingStore, e)}
+            onLoadEnd={(e) => {
+              const store = fetchingStore;
+              const loadedUrl = e.nativeEvent.url;
+              const adapter = getStoreAdapter(store);
+              if (adapter.isLoginOrAuthUrl(loadedUrl)) {
+                stopBgFetch();
+                persistStatus(store, 'disconnected');
+                openLoginForStore(store, 'login');
+                return;
+              }
+              if (bgRequestedRef.current) return;
+              bgRequestedRef.current = true;
+              setTimeout(() => {
+                bgWebViewRef.current?.injectJavaScript(adapter.buildReadCartScript());
+              }, 350);
+            }}
+          />
+        </View>
+      ) : null}
 
-        <Pressable
-          style={[
-            styles.bottomBtn,
-            isProductPage ? styles.bottomBtnOutline : styles.bottomBtnPrimary,
-          ]}
-          onPress={handleCaptureCart}
-          disabled={isExtracting}
-        >
-          {isExtracting && !isProductPage ? (
-            <ActivityIndicator size="small" color="#FFFFFF" />
-          ) : (
-            <Ionicons
-              name="download-outline"
-              size={17}
-              color={isProductPage ? colors.primary : '#FFFFFF'}
+      {/* Clean Login / Account Switch Modal */}
+      <Modal
+        visible={loginModal !== null}
+        animationType="slide"
+        onRequestClose={() => setLoginModal(null)}
+      >
+        {loginModal && loginModalSource ? (
+          <View style={styles.modalContainer}>
+            <View style={[styles.modalHeader, { paddingTop: Math.max(insets.top, 8) + 6 }]}>
+              <Pressable
+                style={styles.modalCloseBtn}
+                onPress={() => setLoginModal(null)}
+                hitSlop={8}
+              >
+                <Ionicons name="close" size={22} color={colors.text} />
+              </Pressable>
+              <View style={styles.modalTitleWrap}>
+                <StoreIcon store={loginModal.store} size={22} />
+                <Text style={styles.modalTitle}>
+                  {loginModal.mode === 'switch'
+                    ? `${getStoreAdapter(loginModal.store).meta.displayName} Hesap Değiştir`
+                    : loginModal.mode === 'verify'
+                      ? 'Doğrulamayı Tamamla'
+                      : `${getStoreAdapter(loginModal.store).meta.displayName} Giriş`}
+                </Text>
+              </View>
+              <Pressable
+                style={[
+                  styles.modalDoneBtn,
+                  { backgroundColor: getStoreAdapter(loginModal.store).meta.brandColor },
+                ]}
+                onPress={() => {
+                  persistStatus(loginModal.store, 'connected');
+                  setLoginModal(null);
+                }}
+              >
+                <Text style={styles.modalDoneText}>Tamam</Text>
+              </Pressable>
+            </View>
+
+            {loginModal.mode === 'switch' ? (
+              <View style={styles.switchHintBar}>
+                <Ionicons name="information-circle-outline" size={16} color={colors.primary} />
+                <Text style={styles.switchHintText}>
+                  Hesabım menüsünden çıkış yapıp yeni hesapla giriş yaptıktan sonra üstteki "Tamam"a
+                  basın.
+                </Text>
+              </View>
+            ) : null}
+
+            {loginLoading ? (
+              <View style={styles.modalLoadingBar}>
+                <ActivityIndicator
+                  size="small"
+                  color={getStoreAdapter(loginModal.store).meta.brandColor}
+                />
+                <Text style={styles.modalLoadingText}>Sayfa yükleniyor...</Text>
+              </View>
+            ) : null}
+
+            <WebView<object>
+              ref={loginWebViewRef}
+              source={loginModalSource}
+              style={styles.modalWebView}
+              userAgent={MOBILE_BROWSER_USER_AGENT}
+              injectedJavaScript={getStoreAdapter(loginModal.store).buildCleanUiScript()}
+              javaScriptEnabled
+              domStorageEnabled
+              sharedCookiesEnabled
+              thirdPartyCookiesEnabled
+              setSupportMultipleWindows={false}
+              onMessage={(e) => handleLoginModalMessage(loginModal.store, e)}
+              onLoadStart={() => setLoginLoading(true)}
+              onLoadEnd={(e) => {
+                setLoginLoading(false);
+                const adapter = getStoreAdapter(loginModal.store);
+                const loadedUrl = e.nativeEvent.url;
+                loginWebViewRef.current?.injectJavaScript(adapter.buildCleanUiScript());
+                // Auto-detect login completion when leaving the login page
+                if (
+                  loginModal.mode === 'login' &&
+                  loadedUrl &&
+                  /^https?:\/\//i.test(loadedUrl) &&
+                  !adapter.isLoginOrAuthUrl(loadedUrl)
+                ) {
+                  setTimeout(() => {
+                    loginWebViewRef.current?.injectJavaScript(adapter.buildCheckAuthScript());
+                  }, 600);
+                }
+              }}
             />
-          )}
-          <Text
-            style={[
-              styles.bottomBtnText,
-              isProductPage && { color: colors.primary },
-            ]}
-            numberOfLines={1}
-          >
-            {isCartPage ? 'Sepeti Kaydet' : 'Sepeti Çek'}
-          </Text>
-        </Pressable>
-      </View>
+          </View>
+        ) : null}
+      </Modal>
 
-      <CartSwitcherModal
-        visible={showCartSwitcher}
-        store={activeStore}
-        onClose={() => setShowCartSwitcher(false)}
-        onSelectCartToSync={(cartId) => {
-          setShowCartSwitcher(false);
-          router.push(`/sync/${cartId}`);
-        }}
-        onOpenCartDetail={(cartId) => {
-          setShowCartSwitcher(false);
-          router.push(`/cart/${cartId}`);
-        }}
-        onOpenNativeApp={handleOpenNativeApp}
-      />
-
-      <PickCartModal
-        visible={pendingProduct !== null}
-        store={pendingProduct?.store ?? activeStore}
-        item={pendingProduct?.item ?? null}
-        onClose={() => setPendingProduct(null)}
-        onSaved={(cartId, cartName) => {
-          Alert.alert('Kaydedildi', `Ürün "${cartName}" sepetine eklendi.`, [
-            { text: 'Alışverişe Devam Et', style: 'cancel' },
-            { text: 'Sepete Bak', onPress: () => router.push(`/cart/${cartId}`) },
-          ]);
-        }}
-      />
-
+      {/* Native Cart Import Preview Modal */}
       <ImportCartModal
         visible={showImportModal}
         store={importedStore}
@@ -482,9 +488,9 @@ export default function BrowserScreen() {
         onSaved={(cartId, count) => {
           Alert.alert(
             'Sepet Kaydedildi',
-            `${count} ürün kaydedildi. Sepeti şimdi görüntülemek ister misiniz?`,
+            `${count} ürün seçtiğiniz sepete kaydedildi.`,
             [
-              { text: 'Burada Kal', style: 'cancel' },
+              { text: 'Tamam', style: 'cancel' },
               { text: 'Sepete Bak', onPress: () => router.push(`/cart/${cartId}`) },
             ]
           );
@@ -499,54 +505,169 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
-  topBar: {
+  headerBar: {
+    backgroundColor: colors.surface,
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  headerTitle: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  content: {
+    padding: 16,
+    gap: 14,
+    paddingBottom: 32,
+  },
+  introBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    padding: 12,
+  },
+  introText: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 18,
+    color: colors.textSecondary,
+  },
+  storeCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 15,
+    gap: 12,
+  },
+  cardTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  cardMeta: {
+    flex: 1,
+  },
+  storeName: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  storeSub: {
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginTop: 2,
+  },
+  statusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+  },
+  statusPillConnected: {
+    backgroundColor: colors.successSoft,
+  },
+  statusPillIdle: {
+    backgroundColor: colors.surfaceMuted,
+  },
+  statusDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  statusText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  primaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 13,
+    borderRadius: radius.md,
+  },
+  btnDisabled: {
+    opacity: 0.7,
+  },
+  primaryBtnText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  secondaryRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  secondaryBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  secondaryBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  tipCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: radius.md,
+    padding: 12,
+    marginTop: 4,
+  },
+  tipText: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 18,
+    color: colors.textSecondary,
+  },
+  tipBold: {
+    fontWeight: '700',
+    color: colors.text,
+  },
+  hiddenWebViewWrap: {
+    position: 'absolute',
+    width: 1,
+    height: 1,
+    opacity: 0,
+    bottom: 0,
+    right: 0,
+    overflow: 'hidden',
+  },
+  modalContainer: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  modalHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     backgroundColor: colors.surface,
     paddingHorizontal: 12,
-    paddingBottom: 8,
+    paddingBottom: 10,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
-  },
-  storeSwitcher: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 8,
   },
-  storeIconBtn: {
-    position: 'relative',
-    padding: 4,
-    borderRadius: 11,
-    borderWidth: 2,
-    borderColor: 'transparent',
-  },
-  storeIconBtnInactive: {
-    opacity: 0.55,
-  },
-  countBadge: {
-    position: 'absolute',
-    top: -4,
-    right: -4,
-    minWidth: 16,
-    height: 16,
-    paddingHorizontal: 3,
-    borderRadius: 8,
-    backgroundColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  countBadgeText: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
-  navControls: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  iconBtn: {
+  modalCloseBtn: {
     width: 34,
     height: 34,
     borderRadius: radius.sm,
@@ -554,75 +675,58 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  iconDisabled: {
-    opacity: 0.35,
-  },
-  cartIconBtn: {
-    width: 36,
-    height: 34,
-    borderRadius: radius.sm,
+  modalTitleWrap: {
+    flex: 1,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  progressTrack: {
-    height: 2,
-    backgroundColor: colors.surfaceMuted,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-  },
-  webViewStack: {
-    flex: 1,
-    position: 'relative',
-  },
-  webViewLayer: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-  },
-  webViewLayerActive: {
-    zIndex: 2,
-    opacity: 1,
-  },
-  webViewLayerHidden: {
-    zIndex: 0,
-    opacity: 0,
-  },
-  webview: {
-    flex: 1,
-  },
-  bottomBar: {
-    flexDirection: 'row',
     gap: 8,
-    padding: 10,
-    backgroundColor: colors.surface,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
   },
-  bottomBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    paddingVertical: 11,
-    paddingHorizontal: 8,
+  modalTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  modalDoneBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
     borderRadius: radius.md,
   },
-  bottomBtnPrimary: {
-    backgroundColor: colors.primary,
-  },
-  bottomBtnOutline: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  bottomBtnText: {
+  modalDoneText: {
+    color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '700',
-    color: '#FFFFFF',
+  },
+  switchHintBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.surfaceMuted,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  switchHintText: {
+    flex: 1,
+    fontSize: 12,
+    color: colors.textSecondary,
+  },
+  modalLoadingBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 6,
+    backgroundColor: colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  modalLoadingText: {
+    fontSize: 12,
+    color: colors.textSecondary,
+  },
+  modalWebView: {
+    flex: 1,
   },
 });
