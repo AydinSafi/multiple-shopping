@@ -81,6 +81,8 @@ export const trendyolAdapter: StoreAdapter = {
   },
 
   buildReadCartScript(): string {
+    const cfg = getStoreSelectorConfig('trendyol');
+    const basketApiUrl = JSON.stringify(cfg.basketItemsApiUrl ?? '');
     return wrapInjectedScript(
       'read_cart',
       `
@@ -89,6 +91,8 @@ export const trendyolAdapter: StoreAdapter = {
         __post({ type: 'error', action: 'read_cart', message: 'Doğrulama ekranı algılandı. Lütfen önce doğrulamayı tamamlayın.' });
         return;
       }
+
+      function readCartFromDom() {
       var items = [];
       var seen = {};
 
@@ -226,6 +230,73 @@ export const trendyolAdapter: StoreAdapter = {
       });
 
       __post({ type: 'cart_items', items: items, url: url });
+      }
+
+      var apiUrl = ${basketApiUrl};
+      if (!apiUrl) {
+        readCartFromDom();
+        return;
+      }
+
+      fetch(apiUrl, {
+        method: 'GET',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-web-req-source': 'SfIntCheckoutGateway'
+        }
+      })
+        .then(function (resp) {
+          if (!resp.ok) throw new Error('basket_get_' + resp.status);
+          return resp.json();
+        })
+        .then(function (json) {
+          var rawItems = json && json.data && Array.isArray(json.data.items) ? json.data.items : null;
+          if (!rawItems) {
+            readCartFromDom();
+            return;
+          }
+          var mapped = [];
+          rawItems.forEach(function (it) {
+            if (!it || !it.productContentId) return;
+            var brandName = (it.brand && it.brand.name) ? String(it.brand.name).trim() : '';
+            var prodName = it.name ? String(it.name).trim() : '';
+            var fullTitle = (brandName && prodName.toLowerCase().indexOf(brandName.toLowerCase()) !== 0)
+              ? (brandName + ' ' + prodName).trim()
+              : (prodName || brandName);
+            if (!fullTitle) return;
+
+            var relUrl = it.productUrl ? String(it.productUrl) : ('/urun-p-' + it.productContentId);
+            var fullUrl = __absUrl(relUrl);
+            var variantParts = Array.isArray(it.variantAttributes)
+              ? it.variantAttributes.map(function (va) { return va && va.value ? String(va.value).trim() : ''; }).filter(Boolean)
+              : [];
+            var variantLabel = variantParts.length > 0 ? variantParts.join(' / ') : null;
+            var mainPrice = it.price && (it.price.mainPrice || it.price.unitPrice);
+            var priceText = mainPrice && mainPrice.withCurrency ? String(mainPrice.withCurrency) : null;
+            var priceValue = mainPrice && typeof mainPrice.rawPrice === 'number' ? mainPrice.rawPrice : __parsePrice(priceText);
+            var img = Array.isArray(it.images) && it.images.length > 0 ? __extractImageUrl(it.images[0]) : null;
+            var qty = Math.max(1, parseInt(String(it.quantity || 1), 10) || 1);
+
+            mapped.push({
+              productUrl: fullUrl,
+              productId: String(it.productContentId),
+              merchantId: (it.merchant && it.merchant.id) ? String(it.merchant.id) : null,
+              listingId: it.listingId ? String(it.listingId) : null,
+              campaignId: (it.campaign && typeof it.campaign.id === 'number') ? it.campaign.id : null,
+              variantLabel: variantLabel,
+              title: fullTitle,
+              imageUrl: img,
+              priceText: priceText,
+              priceValue: priceValue,
+              quantity: qty
+            });
+          });
+          __post({ type: 'cart_items', items: mapped, url: url });
+        })
+        .catch(function () {
+          readCartFromDom();
+        });
       `
     );
   },
@@ -314,6 +385,8 @@ export const trendyolAdapter: StoreAdapter = {
 
   buildClearCartStepScript(): string {
     const cfg = getStoreSelectorConfig('trendyol');
+    const basketApiUrl = JSON.stringify(cfg.basketItemsApiUrl ?? '');
+    const deleteApiBaseUrl = JSON.stringify((cfg.deleteItemApiBaseUrl ?? '').replace(/\/+$/, ''));
     const cartRowQuery = JSON.stringify(cfg.cartRowSelectors.join(', '));
     const removeSelectorsJson = JSON.stringify(cfg.removeButtonSelectors);
     return wrapInjectedScript(
@@ -323,6 +396,8 @@ export const trendyolAdapter: StoreAdapter = {
         __post({ type: 'error', action: 'clear_cart_step', message: 'Doğrulama ekranı algılandı.' });
         return;
       }
+
+      function clearCartViaDom() {
       if (!/\\/sepet/i.test(window.location.href)) {
         __post({ type: 'clear_cart_step', remainingCount: 0, clickedRemove: false, done: true });
         return;
@@ -419,6 +494,61 @@ export const trendyolAdapter: StoreAdapter = {
           });
         }, 700);
       }, 450);
+      }
+
+      var apiListUrl = ${basketApiUrl};
+      var apiDeleteBase = ${deleteApiBaseUrl};
+      if (!apiListUrl || !apiDeleteBase) {
+        clearCartViaDom();
+        return;
+      }
+
+      fetch(apiListUrl, {
+        method: 'GET',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-web-req-source': 'SfIntCheckoutGateway'
+        }
+      })
+        .then(function (resp) {
+          if (!resp.ok) throw new Error('clear_list_' + resp.status);
+          return resp.json();
+        })
+        .then(function (json) {
+          var rawItems = json && json.data && Array.isArray(json.data.items) ? json.data.items : null;
+          if (!rawItems) {
+            clearCartViaDom();
+            return;
+          }
+          var ids = rawItems.map(function (it) { return it && it.id ? String(it.id) : null; }).filter(Boolean);
+          if (ids.length === 0) {
+            __post({ type: 'clear_cart_step', remainingCount: 0, clickedRemove: false, done: true });
+            return;
+          }
+          return Promise.all(
+            ids.map(function (itemKey) {
+              return fetch(apiDeleteBase + '/' + encodeURIComponent(itemKey) + '?channelId=1', {
+                method: 'DELETE',
+                credentials: 'include',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'x-web-req-source': 'SfIntCheckoutGateway'
+                }
+              });
+            })
+          ).then(function (results) {
+            var allOk = results.every(function (r) { return r && (r.status === 200 || r.status === 204 || r.status === 404); });
+            if (allOk) {
+              __post({ type: 'clear_cart_step', remainingCount: 0, clickedRemove: true, done: true });
+            } else {
+              clearCartViaDom();
+            }
+          });
+        })
+        .catch(function () {
+          clearCartViaDom();
+        });
       `
     );
   },

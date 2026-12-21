@@ -71,6 +71,8 @@ export function ImportCartModal({
         productUrl: item.productUrl,
         productId: item.productId,
         merchantId: item.merchantId ?? null,
+        listingId: item.listingId ?? null,
+        campaignId: item.campaignId ?? null,
         variantLabel: item.variantLabel ?? null,
         title: item.title,
         imageUrl: item.imageUrl ?? null,

@@ -14,6 +14,8 @@ export interface StoreSelectorConfig {
   removeButtonSelectors: string[];
   addToCartSelectors: string[];
   promoHideSelectors: string[];
+  basketItemsApiUrl?: string | null;
+  deleteItemApiBaseUrl?: string | null;
   addItemApiUrl?: string | null;
   productDetailApiUrl?: string | null;
   defaultCampaignId?: number;
@@ -48,6 +50,10 @@ export const BUILTIN_ADAPTERS_CONFIG: RemoteAdaptersConfig = {
   updatedAt: '2026-12-20T15:15:00+03:00',
   stores: {
     trendyol: {
+      basketItemsApiUrl:
+        'https://apigw.trendyol.com/discovery-sfint-checkout-service/api/sd-basket/v1/basket/items?channelId=1',
+      deleteItemApiBaseUrl:
+        'https://apigw.trendyol.com/discovery-sfint-checkout-service/api/sd-basket/v1/basket/items',
       addItemApiUrl:
         'https://apigw.trendyol.com/discovery-sfint-checkout-service/api/sd-basket/v1/basket/items?language=tr&storefrontId=1&countryCode=TR&channelId=1',
       productDetailApiUrl:
@@ -243,6 +249,16 @@ function mergeStoreSelectors(
     ),
     addToCartSelectors: sanitizeSelectorList(obj.addToCartSelectors, fallback.addToCartSelectors),
     promoHideSelectors: sanitizeSelectorList(obj.promoHideSelectors, fallback.promoHideSelectors),
+    basketItemsApiUrl: sanitizeOptionalStoreHttpsUrl(
+      store,
+      obj.basketItemsApiUrl,
+      fallback.basketItemsApiUrl
+    ),
+    deleteItemApiBaseUrl: sanitizeOptionalStoreHttpsUrl(
+      store,
+      obj.deleteItemApiBaseUrl,
+      fallback.deleteItemApiBaseUrl
+    ),
     addItemApiUrl: sanitizeOptionalStoreHttpsUrl(store, obj.addItemApiUrl, fallback.addItemApiUrl),
     productDetailApiUrl: sanitizeOptionalStoreHttpsUrl(
       store,
