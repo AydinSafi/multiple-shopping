@@ -132,13 +132,28 @@ async function fetchTrendyolLivePrice(
 
     const normalizedVariant = item.variantLabel?.trim().toLowerCase() || '';
     if (normalizedVariant && Array.isArray(merchantListing?.variants)) {
-      const matched = (merchantListing.variants as Record<string, unknown>[]).find((v) => {
+      const variantTokens = normalizedVariant
+        .split(/[\/,|]/)
+        .map((t) => t.trim())
+        .filter(Boolean);
+      const variantsList = merchantListing.variants as Record<string, unknown>[];
+      const matchesExact = (v: Record<string, unknown>) => {
         if (!v || typeof v !== 'object') return false;
         const candidates = [v.value, v.attributeValue, v.variantValue, v.label];
         return candidates.some(
           (c) => typeof c === 'string' && c.trim().toLowerCase() === normalizedVariant
         );
-      });
+      };
+      const matchesToken = (v: Record<string, unknown>) => {
+        if (!v || typeof v !== 'object') return false;
+        const candidates = [v.value, v.attributeValue, v.variantValue, v.label];
+        return candidates.some((c) => {
+          if (typeof c !== 'string') return false;
+          const normC = c.trim().toLowerCase();
+          return normC.length > 0 && variantTokens.includes(normC);
+        });
+      };
+      const matched = variantsList.find(matchesExact) ?? variantsList.find(matchesToken);
 
       if (matched) {
         if (typeof matched.inStock === 'boolean') {

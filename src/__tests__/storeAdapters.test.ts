@@ -74,13 +74,26 @@ describe('store adapters injected JS scripts', () => {
     expect(tyFast).not.toContain('desiredVariant.indexOf(vVal)');
     expect(tyFast).toContain('variant_not_found');
 
-    const tyDom = trendyolAdapter.buildAddToCartScript(sampleItem);
+    const tyDom = trendyolAdapter.buildAddToCartScript({
+      ...sampleItem,
+      merchantId: '968',
+      allowDifferentMerchant: false,
+    });
     expect(tyDom).toContain('__isVariantTokenMatch');
     expect(tyDom).not.toContain('desiredVariant.indexOf(vText)');
+    expect(tyDom).toContain('needsVariantSelection: true');
+    expect(tyDom).toContain('Sayfadaki satıcı kayıtlı satıcıdan farklı');
 
     const hbDom = hepsiburadaAdapter.buildAddToCartScript(sampleItem);
     expect(hbDom).toContain('__isVariantTokenMatch');
     expect(hbDom).not.toContain('desiredVariant.indexOf(vText)');
+    expect(hbDom).toContain('needsVariantSelection: true');
+
+    const grDom = gratisAdapter.buildAddToCartScript(sampleItem);
+    expect(grDom).toContain('needsVariantSelection: true');
+
+    const wtDom = watsonsAdapter.buildAddToCartScript(sampleItem);
+    expect(wtDom).toContain('needsVariantSelection: true');
   });
 
   it('recognizes Gratis, Watsons, and Amazon TR cart, product, and login URLs accurately', () => {

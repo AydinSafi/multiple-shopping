@@ -79,7 +79,7 @@ describe('priceChecker', () => {
       });
     }) as unknown as typeof fetch;
 
-    const item = makeItem({ variantLabel: 'M' });
+    const item = makeItem({ variantLabel: 'Siyah / M' });
     const res = await fetchItemLivePrice(item, { fetchImpl: fetchMock });
 
     expect(res).toEqual({
@@ -451,6 +451,29 @@ describe('CartRepository.applyCartPriceUpdates & getCartSavedPriceComparison', (
     expect(updatedShirt.currentMerchantId).toBe('999');
     expect(updatedShirt.currentMerchantName).toBe('Farklı Mağaza');
     expect(hasMerchantChanged(updatedShirt)).toBe(true);
+    // Merchant lock (allowDifferentMerchant = false) must NOT overwrite priceValue/priceText
+    expect(updatedShirt.priceValue).toBe(400);
+    expect(updatedShirt.priceText).toBe('400,00 TL');
+
+    // When allowDifferentMerchant is true, priceValue/priceText SHOULD update
+    await repo.toggleItemAllowDifferentMerchant(cart.id, shirt.id);
+    const updatedAllowed = await repo.applyCartPriceUpdates(
+      cart.id,
+      {
+        [shirt.id]: {
+          priceValue: 420,
+          priceText: '420,00 TL',
+          inStock: true,
+          currentMerchantId: '999',
+          currentMerchantName: 'Farklı Mağaza',
+          checkedAt,
+        },
+      },
+      checkedAt
+    );
+    const allowedShirt = updatedAllowed!.items.find((i) => i.id === shirt.id)!;
+    expect(allowedShirt.priceValue).toBe(420);
+    expect(allowedShirt.priceText).toBe('420,00 TL');
 
     // Null merchantName backfilled when merchantId matches -> unchanged!
     expect(updatedPants.merchantName).toBe('Mavi');

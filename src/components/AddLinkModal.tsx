@@ -94,6 +94,7 @@ export function AddLinkModal({ visible, initialUrl, lockedCartId, onClose }: Add
   }, [parsed?.store, lockedCartId, compatibleCarts.length]);
 
   useEffect(() => {
+    setMeta({});
     if (!visible || !parsed) return;
     let active = true;
     setLoadingMeta(true);

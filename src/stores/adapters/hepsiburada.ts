@@ -434,22 +434,38 @@ export const hepsiburadaAdapter: StoreAdapter = {
         return;
       }
 
-      var desiredVariant = __norm(${variantTarget});
+      var seedVariant = ${variantTarget};
+      var desiredVariant = __norm(seedVariant);
       if (desiredVariant) {
         var variantEls = Array.from(document.querySelectorAll('[data-test-id*="variant"], button[class*="variant"], label[class*="variant"]'));
         var exactVariantEl = null;
         var tokenVariantEl = null;
+        var matchedVariantFound = false;
         for (var v = 0; v < variantEls.length; v++) {
           var vText = __norm(variantEls[v].innerText);
           var isSelected = variantEls[v].getAttribute('aria-checked') === 'true' || /selected|active/.test(variantEls[v].className || '');
-          if (!vText) continue;
+          var isDisabled = variantEls[v].disabled || variantEls[v].getAttribute('aria-disabled') === 'true' || /disabled|out-of-stock|unavailable/.test(variantEls[v].className || '');
+          if (!vText || isDisabled) continue;
           if (vText === desiredVariant) {
+            matchedVariantFound = true;
             exactVariantEl = isSelected ? null : variantEls[v];
             break;
           }
-          if (!tokenVariantEl && !isSelected && __isVariantTokenMatch(vText, desiredVariant)) {
-            tokenVariantEl = variantEls[v];
+          if (!tokenVariantEl && __isVariantTokenMatch(vText, desiredVariant)) {
+            matchedVariantFound = true;
+            if (!isSelected) {
+              tokenVariantEl = variantEls[v];
+            }
           }
+        }
+        if (!matchedVariantFound) {
+          __post({
+            type: 'add_to_cart_result',
+            success: false,
+            needsVariantSelection: true,
+            message: 'Seçili beden/varyant (' + seedVariant + ') bulunamadı. Lütfen sayfadan seçip sepete ekleyin, ardından Devam Et deyin.'
+          });
+          return;
         }
         var targetVariantEl = exactVariantEl || tokenVariantEl;
         if (targetVariantEl) {

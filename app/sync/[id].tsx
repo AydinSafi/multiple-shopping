@@ -18,6 +18,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useCarts } from '@/context/CartsContext';
 import { getStoreAdapter, openNativeStoreCart } from '@/stores/registry';
 import { MOBILE_BROWSER_USER_AGENT } from '@/stores/webviewConfig';
+import type { CartItem } from '@/types/cart';
 import type { WebViewBridgeMessage } from '@/stores/types';
 import {
   createInitialSyncState,
@@ -204,7 +205,8 @@ export default function SyncCartScreen() {
 
       const sameProductLoaded =
         state.currentQuantityProgress > 0 ||
-        (currentItem.productId && currentUrl.includes(currentItem.productId));
+        (Boolean(currentItem.productId) &&
+          currentUrl.toLowerCase().includes(currentItem.productId!.toLowerCase()));
 
       if (sameProductLoaded) {
         lastExecutedSeqRef.current = state.actionSeq;
@@ -267,6 +269,14 @@ export default function SyncCartScreen() {
     }
   }, [state.phase, cart, markCartSynced, settings.autoOpenStoreApp]);
 
+  const isLoadedUrlForItem = (url: string, item: CartItem): boolean => {
+    if (!adapter || adapter.isCartPageUrl(url)) return false;
+    if (item.productId) {
+      return url.toLowerCase().includes(item.productId.toLowerCase());
+    }
+    return adapter.isProductPageUrl(url);
+  };
+
   const runCurrentPhaseScript = (url: string) => {
     if (!adapter) return;
     const latest = stateRef.current;
@@ -296,7 +306,7 @@ export default function SyncCartScreen() {
       webViewRef.current?.injectJavaScript(adapter.buildClearCartStepScript());
     } else if (latest.phase === 'adding_items' && !adapter.isCartPageUrl(url)) {
       const currentItem = latest.items[latest.currentItemIndex];
-      if (!currentItem) return;
+      if (!currentItem || !isLoadedUrlForItem(url, currentItem)) return;
       // Never inject a second DOM add_to_cart script for the same actionSeq
       if (domAddStartedSeqRef.current === latest.actionSeq) return;
       domAddStartedSeqRef.current = latest.actionSeq;
@@ -391,7 +401,7 @@ export default function SyncCartScreen() {
       scheduleRun(850);
     } else if (latest.phase === 'adding_items' && !adapter.isCartPageUrl(loadedUrl)) {
       const currentItem = latest.items[latest.currentItemIndex];
-      if (!currentItem) return;
+      if (!currentItem || !isLoadedUrlForItem(loadedUrl, currentItem)) return;
       lastExecutedSeqRef.current = latest.actionSeq;
       scheduleRun(950);
     } else if (latest.phase === 'verifying_cart' && adapter.isCartPageUrl(loadedUrl)) {
@@ -466,12 +476,25 @@ export default function SyncCartScreen() {
             message: msg.message,
           });
         } else if (state.phase === 'clearing_cart') {
-          dispatch({
-            type: 'CLEAR_STEP_RESULT',
-            remainingCount: 0,
-            clickedRemove: false,
-            done: true,
-          });
+          const isChallengeMsg =
+            /doğrulama|dogrulama|captcha|güvenlik|guvenlik|challenge|cloudflare/i.test(
+              msg.message ?? ''
+            );
+          if (isChallengeMsg) {
+            dispatch({
+              type: 'AUTH_RESULT',
+              loggedIn: false,
+              challengeDetected: true,
+              message: msg.message,
+            });
+          } else {
+            dispatch({
+              type: 'CLEAR_STEP_RESULT',
+              remainingCount: 0,
+              clickedRemove: false,
+              done: true,
+            });
+          }
         } else {
           dispatch({ type: 'SYNC_ERROR', message: msg.message });
         }

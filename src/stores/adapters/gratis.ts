@@ -525,23 +525,38 @@ export const gratisAdapter: StoreAdapter = {
         return;
       }
 
-      var desiredVariant = __norm(${variantTarget});
+      var seedVariant = ${variantTarget};
+      var desiredVariant = __norm(seedVariant);
       if (desiredVariant) {
         var variantEls = Array.from(document.querySelectorAll('[class*="variant"], [class*="shade"], [class*="color-option"], button[aria-pressed]'));
         var exactEl = null;
         var tokenEl = null;
+        var matchedVariantFound = false;
         for (var v = 0; v < variantEls.length; v++) {
           var vText = __norm(variantEls[v].innerText || variantEls[v].getAttribute('title') || variantEls[v].getAttribute('aria-label') || '');
           var isSelected = /selected|active/.test(variantEls[v].className || '') || variantEls[v].getAttribute('aria-pressed') === 'true';
-          var isDisabled = variantEls[v].disabled || /disabled|out-of-stock/.test(variantEls[v].className || '');
+          var isDisabled = variantEls[v].disabled || variantEls[v].getAttribute('aria-disabled') === 'true' || /disabled|out-of-stock/.test(variantEls[v].className || '');
           if (!vText || isDisabled) continue;
           if (vText === desiredVariant) {
+            matchedVariantFound = true;
             exactEl = isSelected ? null : variantEls[v];
             break;
           }
-          if (!tokenEl && !isSelected && __isVariantTokenMatch(vText, desiredVariant)) {
-            tokenEl = variantEls[v];
+          if (!tokenEl && __isVariantTokenMatch(vText, desiredVariant)) {
+            matchedVariantFound = true;
+            if (!isSelected) {
+              tokenEl = variantEls[v];
+            }
           }
+        }
+        if (!matchedVariantFound) {
+          __post({
+            type: 'add_to_cart_result',
+            success: false,
+            needsVariantSelection: true,
+            message: 'Seçili beden/varyant (' + seedVariant + ') bulunamadı. Lütfen sayfadan seçip sepete ekleyin, ardından Devam Et deyin.'
+          });
+          return;
         }
         var pickedEl = exactEl || tokenEl;
         if (pickedEl) pickedEl.click();

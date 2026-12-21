@@ -254,4 +254,153 @@ describe('CartRepository', () => {
     const toggledOff = await repo.toggleItemAllowDifferentMerchant(cart.id, itemId);
     expect(toggledOff?.items[0].allowDifferentMerchant).toBe(false);
   });
+
+  it('keeps same product with different merchantId separate in mergeItems', async () => {
+    const repo = createRepo();
+    const cart = await repo.createCart({ name: 'Farklı Satıcılar', store: 'trendyol' });
+
+    await repo.addItemToCart(cart.id, {
+      store: 'trendyol',
+      productUrl: 'https://www.trendyol.com/marka/kazak-p-777?merchantId=100',
+      productId: '777',
+      merchantId: '100',
+      variantLabel: 'M',
+      title: 'Kazak',
+      quantity: 1,
+    });
+
+    const updated = await repo.addItemToCart(cart.id, {
+      store: 'trendyol',
+      productUrl: 'https://www.trendyol.com/marka/kazak-p-777?merchantId=200',
+      productId: '777',
+      merchantId: '200',
+      variantLabel: 'M',
+      title: 'Kazak',
+      quantity: 2,
+    });
+
+    expect(updated?.items).toHaveLength(2);
+    expect(updated?.items.find((i) => i.merchantId === '100')?.quantity).toBe(1);
+    expect(updated?.items.find((i) => i.merchantId === '200')?.quantity).toBe(2);
+  });
+
+  it('resets lastPriceCheckedAt to null on replaceCartItems', async () => {
+    const repo = createRepo();
+    const cart = await repo.createCart({
+      name: 'Güncelleme',
+      store: 'trendyol',
+      items: [
+        {
+          store: 'trendyol',
+          productUrl: 'https://www.trendyol.com/m/u-p-10',
+          productId: '10',
+          title: 'Eski Ürün',
+          quantity: 1,
+        },
+      ],
+    });
+    const checkedAt = '2026-12-21T12:00:00.000Z';
+    await repo.applyCartPriceUpdates(
+      cart.id,
+      { [cart.items[0].id]: { priceValue: 100, priceText: '100,00 TL', checkedAt } },
+      checkedAt
+    );
+    expect((await repo.getCart(cart.id))?.lastPriceCheckedAt).toBe(checkedAt);
+
+    const replaced = await repo.replaceCartItems(cart.id, [
+      {
+        store: 'trendyol',
+        productUrl: 'https://www.trendyol.com/m/u-p-20',
+        productId: '20',
+        title: 'Yeni Ürün',
+        quantity: 1,
+      },
+    ]);
+    expect(replaced?.lastPriceCheckedAt).toBeNull();
+  });
+
+  it('rejects javascript: URLs and mismatched store items in importBackupJson', async () => {
+    const repo = createRepo();
+    const maliciousBackup = JSON.stringify({
+      version: 1,
+      exportedAt: '2026-12-21T12:00:00.000Z',
+      carts: [
+        {
+          id: 'bad_cart',
+          name: 'Kötü Sepet',
+          store: 'trendyol',
+          items: [
+            {
+              store: 'trendyol',
+              productUrl: 'javascript:alert(1)',
+              title: 'XSS',
+              quantity: 1,
+            },
+          ],
+        },
+      ],
+    });
+
+    await expect(repo.importBackupJson(maliciousBackup)).rejects.toThrow(
+      'Yedekte geçerli sepet bulunamadı.'
+    );
+
+    const mixedBackup = JSON.stringify({
+      version: 1,
+      exportedAt: '2026-12-21T12:00:00.000Z',
+      carts: [
+        {
+          id: 'mixed_cart',
+          name: 'Karışık Sepet',
+          store: 'trendyol',
+          items: [
+            {
+              store: 'trendyol',
+              productUrl: 'javascript:alert(1)',
+              title: 'XSS',
+              quantity: 1,
+            },
+            {
+              store: 'hepsiburada',
+              productUrl: 'https://www.hepsiburada.com/x-p-HBCV1',
+              title: 'Yanlış Mağaza',
+              quantity: 1,
+            },
+            {
+              store: 'trendyol',
+              productUrl: 'https://www.trendyol.com/marka/urun-p-123',
+              productId: '123',
+              title: 'Geçerli Ürün',
+              quantity: 1,
+            },
+          ],
+        },
+      ],
+    });
+
+    const result = await repo.importBackupJson(mixedBackup);
+    expect(result.importedCount).toBe(1);
+    const [imported] = await repo.listCarts();
+    expect(imported.items).toHaveLength(1);
+    expect(imported.items[0].productUrl).toBe('https://www.trendyol.com/marka/urun-p-123');
+    expect(imported.items[0].store).toBe('trendyol');
+  });
+
+  it('does not wipe corrupt storage JSON on a write attempt while listCarts stays resilient', async () => {
+    const storage = createMemoryStorage();
+    const corruptRaw = '{not-valid-json';
+    await storage.setItem('multiple_shopping:carts:v1', corruptRaw);
+
+    const repo = new CartRepository(storage);
+
+    // listCarts stays resilient and returns [] without touching storage
+    expect(await repo.listCarts()).toEqual([]);
+    expect(await storage.getItem('multiple_shopping:carts:v1')).toBe(corruptRaw);
+
+    // Mutating write throws instead of overwriting corrupt storage with []
+    await expect(
+      repo.createCart({ name: 'Yeni Sepet', store: 'trendyol' })
+    ).rejects.toThrow('Kayıtlı sepet verisi okunamadı (bozuk JSON).');
+    expect(await storage.getItem('multiple_shopping:carts:v1')).toBe(corruptRaw);
+  });
 });

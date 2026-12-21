@@ -221,11 +221,14 @@ export function CartsProvider({ children }: { children: React.ReactNode }) {
           };
         }
 
-        await defaultRepository.applyCartPriceUpdates(cartId, updates, checkedAt);
-        setCarts(await defaultRepository.listCarts());
+        const updatedCount = Object.keys(updates).length;
+        if (updatedCount > 0) {
+          await defaultRepository.applyCartPriceUpdates(cartId, updates, checkedAt);
+          setCarts(await defaultRepository.listCarts());
+        }
 
         return {
-          updatedCount: Object.keys(updates).length,
+          updatedCount,
           checkedCount: cart.items.length,
         };
       } finally {

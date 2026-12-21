@@ -558,6 +558,8 @@ export const trendyolAdapter: StoreAdapter = {
 
   buildAddToCartScript(item: CartItem): string {
     const variantTarget = JSON.stringify((item.variantLabel ?? '').trim());
+    const expectedMerchantId = JSON.stringify((item.merchantId ?? '').trim());
+    const allowDifferentMerchant = JSON.stringify(Boolean(item.allowDifferentMerchant));
     const addSelectorsJson = JSON.stringify(getStoreSelectorConfig('trendyol').addToCartSelectors);
     return wrapInjectedScript(
       'add_to_cart',
@@ -572,23 +574,53 @@ export const trendyolAdapter: StoreAdapter = {
         return;
       }
 
-      var desiredVariant = __norm(${variantTarget});
+      var expectedMerchantId = ${expectedMerchantId};
+      var allowDifferentMerchant = ${allowDifferentMerchant};
+      if (expectedMerchantId && !allowDifferentMerchant) {
+        var pageMerchantMatch = window.location.href.match(/[?&]merchantId=(\\d+)/i);
+        var pageMerchantId = pageMerchantMatch ? pageMerchantMatch[1] : null;
+        if (pageMerchantId && String(pageMerchantId) !== String(expectedMerchantId)) {
+          __post({
+            type: 'add_to_cart_result',
+            success: false,
+            message: 'Sayfadaki satıcı kayıtlı satıcıdan farklı. Farklı satıcı izni kapalı.'
+          });
+          return;
+        }
+      }
+
+      var seedVariant = ${variantTarget};
+      var desiredVariant = __norm(seedVariant);
       if (desiredVariant) {
         var variantEls = Array.from(document.querySelectorAll('.sp-itm, [class*="size-variant"], [data-testid*="size-box"], button[class*="variant"]'));
         var exactVariantEl = null;
         var tokenVariantEl = null;
+        var matchedVariantFound = false;
         for (var v = 0; v < variantEls.length; v++) {
           var vText = __norm(variantEls[v].innerText);
           var isSelected = /selected|active/.test(variantEls[v].className || '') || variantEls[v].getAttribute('aria-pressed') === 'true';
-          var isDisabled = variantEls[v].disabled || /so|disabled|out-of-stock/.test(variantEls[v].className || '');
+          var isDisabled = variantEls[v].disabled || variantEls[v].getAttribute('aria-disabled') === 'true' || /so|disabled|out-of-stock/.test(variantEls[v].className || '');
           if (!vText || isDisabled) continue;
           if (vText === desiredVariant) {
+            matchedVariantFound = true;
             exactVariantEl = isSelected ? null : variantEls[v];
             break;
           }
-          if (!tokenVariantEl && !isSelected && __isVariantTokenMatch(vText, desiredVariant)) {
-            tokenVariantEl = variantEls[v];
+          if (!tokenVariantEl && __isVariantTokenMatch(vText, desiredVariant)) {
+            matchedVariantFound = true;
+            if (!isSelected) {
+              tokenVariantEl = variantEls[v];
+            }
           }
+        }
+        if (!matchedVariantFound) {
+          __post({
+            type: 'add_to_cart_result',
+            success: false,
+            needsVariantSelection: true,
+            message: 'Seçili beden/varyant (' + seedVariant + ') bulunamadı. Lütfen sayfadan seçip sepete ekleyin, ardından Devam Et deyin.'
+          });
+          return;
         }
         var targetVariantEl = exactVariantEl || tokenVariantEl;
         if (targetVariantEl) {
@@ -744,7 +776,9 @@ export const trendyolAdapter: StoreAdapter = {
       var merchantMatch = urlStr.match(/[?&]merchantId=(\\d+)/i);
       var merchantId = parseInt(seed.merchantId || (merchantMatch ? merchantMatch[1] : ''), 10);
       var boutiqueMatch = urlStr.match(/[?&]boutiqueId=(\\d+)/i);
-      var campaignId = parseInt(String(seed.campaignId || (boutiqueMatch ? boutiqueMatch[1] : '') || defaultCampaignId), 10);
+      var rawExplicitCampaign = seed.campaignId || (boutiqueMatch ? boutiqueMatch[1] : '');
+      var parsedExplicitCampaign = rawExplicitCampaign ? parseInt(String(rawExplicitCampaign), 10) : NaN;
+      var explicitCampaignId = isFinite(parsedExplicitCampaign) && parsedExplicitCampaign > 0 ? parsedExplicitCampaign : null;
       var listingId = seed.listingId || null;
       var quantity = Math.max(1, parseInt(String(seed.quantity || 1), 10) || 1);
 
@@ -802,7 +836,7 @@ export const trendyolAdapter: StoreAdapter = {
       }
 
       if (listingId && isFinite(merchantId) && merchantId > 0) {
-        doPost(merchantId, listingId, campaignId);
+        doPost(merchantId, listingId, explicitCampaignId || defaultCampaignId);
         return;
       }
 
@@ -936,7 +970,7 @@ export const trendyolAdapter: StoreAdapter = {
                 ? merchantId
                 : detailMerchantInt;
           var resolvedCampaign =
-            (isFinite(campaignId) && campaignId > 0 ? campaignId : null) ||
+            explicitCampaignId ||
             parseInt(
               String(
                 (ml && ml.campaign && ml.campaign.id) ||

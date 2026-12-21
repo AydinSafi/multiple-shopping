@@ -36,6 +36,10 @@ function isSameProduct(a: CartItem, b: NewCartItemInput): boolean {
   const variantB = (b.variantLabel ?? '').trim().toLowerCase();
   if (variantA !== variantB) return false;
 
+  const merchantA = (a.merchantId ?? '').trim();
+  const merchantB = (b.merchantId ?? '').trim();
+  if (merchantA && merchantB && merchantA !== merchantB) return false;
+
   if (a.productId && b.productId) {
     return a.productId === b.productId;
   }
@@ -124,12 +128,16 @@ export class CartRepository {
     return run;
   }
 
-  private async readCarts(): Promise<SavedCart[]> {
-    const raw = await this.storage.getItem(CARTS_STORAGE_KEY);
-    if (!raw) return [];
+  private parseRawCarts(raw: string | null, throwOnCorrupt: boolean): SavedCart[] {
+    if (!raw || raw.trim().length === 0) return [];
     try {
       const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return [];
+      if (!Array.isArray(parsed)) {
+        if (throwOnCorrupt) {
+          throw new Error('Kayıtlı sepet verisi okunamadı (bozuk JSON).');
+        }
+        return [];
+      }
       return parsed.filter(
         (entry): entry is SavedCart =>
           Boolean(entry) &&
@@ -139,8 +147,21 @@ export class CartRepository {
           Array.isArray(entry.items)
       );
     } catch {
+      if (throwOnCorrupt) {
+        throw new Error('Kayıtlı sepet verisi okunamadı (bozuk JSON).');
+      }
       return [];
     }
+  }
+
+  private async readCarts(): Promise<SavedCart[]> {
+    const raw = await this.storage.getItem(CARTS_STORAGE_KEY);
+    return this.parseRawCarts(raw, false);
+  }
+
+  private async readCartsForWrite(): Promise<SavedCart[]> {
+    const raw = await this.storage.getItem(CARTS_STORAGE_KEY);
+    return this.parseRawCarts(raw, true);
   }
 
   private async writeCarts(carts: SavedCart[]): Promise<void> {
@@ -148,13 +169,14 @@ export class CartRepository {
   }
 
   async listCarts(): Promise<SavedCart[]> {
+    await this.writeQueue.catch(() => undefined);
     const carts = await this.readCarts();
     return sortCarts(carts);
   }
 
   async togglePinCart(id: string): Promise<SavedCart | null> {
     return this.enqueueWrite(async () => {
-      const carts = await this.readCarts();
+      const carts = await this.readCartsForWrite();
       const idx = carts.findIndex((c) => c.id === id);
       if (idx < 0) return null;
       const updated: SavedCart = {
@@ -168,6 +190,7 @@ export class CartRepository {
   }
 
   async getCart(id: string): Promise<SavedCart | null> {
+    await this.writeQueue.catch(() => undefined);
     const carts = await this.readCarts();
     return carts.find((cart) => cart.id === id) ?? null;
   }
@@ -180,7 +203,7 @@ export class CartRepository {
     items?: NewCartItemInput[];
   }): Promise<SavedCart> {
     return this.enqueueWrite(async () => {
-      const carts = await this.readCarts();
+      const carts = await this.readCartsForWrite();
       const now = new Date().toISOString();
       const items = mergeItems([], input.items ?? [], now);
 
@@ -202,7 +225,7 @@ export class CartRepository {
 
   async renameCart(id: string, name: string, emoji?: string): Promise<SavedCart | null> {
     return this.enqueueWrite(async () => {
-      const carts = await this.readCarts();
+      const carts = await this.readCartsForWrite();
       const idx = carts.findIndex((cart) => cart.id === id);
       if (idx < 0) return null;
 
@@ -220,7 +243,7 @@ export class CartRepository {
 
   async replaceCartItems(id: string, items: NewCartItemInput[]): Promise<SavedCart | null> {
     return this.enqueueWrite(async () => {
-      const carts = await this.readCarts();
+      const carts = await this.readCartsForWrite();
       const idx = carts.findIndex((cart) => cart.id === id);
       if (idx < 0) return null;
 
@@ -228,6 +251,7 @@ export class CartRepository {
       const updated: SavedCart = {
         ...carts[idx],
         items: mergeItems([], items, now),
+        lastPriceCheckedAt: null,
         updatedAt: now,
       };
       carts[idx] = updated;
@@ -238,7 +262,7 @@ export class CartRepository {
 
   async deleteCart(id: string): Promise<void> {
     return this.enqueueWrite(async () => {
-      const carts = await this.readCarts();
+      const carts = await this.readCartsForWrite();
       const next = carts.filter((cart) => cart.id !== id);
       await this.writeCarts(next);
     });
@@ -246,7 +270,7 @@ export class CartRepository {
 
   async duplicateCart(id: string): Promise<SavedCart | null> {
     return this.enqueueWrite(async () => {
-      const carts = await this.readCarts();
+      const carts = await this.readCartsForWrite();
       const source = carts.find((cart) => cart.id === id);
       if (!source) return null;
       const now = new Date().toISOString();
@@ -274,7 +298,7 @@ export class CartRepository {
 
   async addItemsToCart(cartId: string, items: NewCartItemInput[]): Promise<SavedCart | null> {
     return this.enqueueWrite(async () => {
-      const carts = await this.readCarts();
+      const carts = await this.readCartsForWrite();
       const idx = carts.findIndex((cart) => cart.id === cartId);
       if (idx < 0) return null;
 
@@ -296,7 +320,7 @@ export class CartRepository {
     quantity: number
   ): Promise<SavedCart | null> {
     return this.enqueueWrite(async () => {
-      const carts = await this.readCarts();
+      const carts = await this.readCartsForWrite();
       const idx = carts.findIndex((cart) => cart.id === cartId);
       if (idx < 0) return null;
 
@@ -328,7 +352,7 @@ export class CartRepository {
     itemId: string
   ): Promise<SavedCart | null> {
     return this.enqueueWrite(async () => {
-      const carts = await this.readCarts();
+      const carts = await this.readCartsForWrite();
       const idx = carts.findIndex((cart) => cart.id === cartId);
       if (idx < 0) return null;
 
@@ -351,7 +375,7 @@ export class CartRepository {
 
   async markCartSynced(cartId: string): Promise<SavedCart | null> {
     return this.enqueueWrite(async () => {
-      const carts = await this.readCarts();
+      const carts = await this.readCartsForWrite();
       const idx = carts.findIndex((cart) => cart.id === cartId);
       if (idx < 0) return null;
 
@@ -373,7 +397,7 @@ export class CartRepository {
     checkedAt: string
   ): Promise<SavedCart | null> {
     return this.enqueueWrite(async () => {
-      const carts = await this.readCarts();
+      const carts = await this.readCartsForWrite();
       const idx = carts.findIndex((cart) => cart.id === cartId);
       if (idx < 0) return null;
 
@@ -410,6 +434,20 @@ export class CartRepository {
             ? upd.currentMerchantName.trim()
             : null;
 
+        const origMerchantId = item.merchantId?.trim() ?? '';
+        const origMerchantName = item.merchantName?.trim() ?? '';
+        const merchantIdDiffers = Boolean(
+          origMerchantId && nextCurrentMerchantId && origMerchantId !== nextCurrentMerchantId
+        );
+        const merchantNameDiffers = Boolean(
+          origMerchantName &&
+            nextCurrentMerchantName &&
+            origMerchantName.toLocaleLowerCase('tr-TR') !==
+              nextCurrentMerchantName.toLocaleLowerCase('tr-TR')
+        );
+        const isLockedMerchantMismatch =
+          (merchantIdDiffers || merchantNameDiffers) && !item.allowDifferentMerchant;
+
         const canBackfillMerchantName =
           !item.merchantName &&
           Boolean(nextCurrentMerchantName) &&
@@ -421,8 +459,10 @@ export class CartRepository {
           ...item,
           savedPriceValue: nextSavedPriceValue,
           savedPriceText: nextSavedPriceText,
-          priceValue: hasNewPrice ? upd.priceValue : item.priceValue,
-          priceText: hasNewPriceText ? upd.priceText : item.priceText,
+          priceValue:
+            !isLockedMerchantMismatch && hasNewPrice ? upd.priceValue : item.priceValue,
+          priceText:
+            !isLockedMerchantMismatch && hasNewPriceText ? upd.priceText : item.priceText,
           inStock: typeof upd.inStock === 'boolean' ? upd.inStock : item.inStock,
           merchantName: canBackfillMerchantName ? nextCurrentMerchantName : item.merchantName,
           currentMerchantId: nextCurrentMerchantId ?? item.currentMerchantId,
@@ -497,7 +537,7 @@ export class CartRepository {
     }
 
     return this.enqueueWrite(async () => {
-      const existing = await this.readCarts();
+      const existing = await this.readCartsForWrite();
       const existingIds = new Set(existing.map((c) => c.id));
       const now = new Date().toISOString();
       const imported: SavedCart[] = [];
@@ -513,16 +553,26 @@ export class CartRepository {
         }
 
         const validItems: NewCartItemInput[] = entry.items
-          .filter(
-            (item) =>
-              Boolean(item) &&
-              typeof item.productUrl === 'string' &&
-              typeof item.title === 'string' &&
-              item.productUrl.trim().length > 0
-          )
+          .filter((item) => {
+            if (!item || typeof item.productUrl !== 'string' || typeof item.title !== 'string') {
+              return false;
+            }
+            const trimmedUrl = item.productUrl.trim();
+            if (!/^https?:\/\//i.test(trimmedUrl)) return false;
+            try {
+              const parsedUrl = new URL(trimmedUrl);
+              if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') return false;
+            } catch {
+              return false;
+            }
+            if (item.store !== undefined && item.store !== entry.store) {
+              return false;
+            }
+            return true;
+          })
           .map((item) => ({
-            store: isValidStoreId(item.store) ? item.store : entry.store,
-            productUrl: item.productUrl,
+            store: entry.store,
+            productUrl: item.productUrl.trim(),
             productId: typeof item.productId === 'string' ? item.productId : null,
             merchantId: typeof item.merchantId === 'string' ? item.merchantId : null,
             merchantName: typeof item.merchantName === 'string' ? item.merchantName : null,
@@ -551,6 +601,10 @@ export class CartRepository {
               typeof item.priceCheckedAt === 'string' ? item.priceCheckedAt : null,
             quantity: typeof item.quantity === 'number' && item.quantity > 0 ? item.quantity : 1,
           }));
+
+        if (entry.items.length > 0 && validItems.length === 0) {
+          continue;
+        }
 
         const id =
           typeof entry.id === 'string' && !existingIds.has(entry.id) ? entry.id : createId('cart');
