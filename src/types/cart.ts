@@ -1,4 +1,14 @@
-export type StoreId = 'trendyol' | 'hepsiburada' | 'gratis' | 'watsons' | 'amazon';
+export const BUILTIN_STORE_IDS = [
+  'trendyol',
+  'hepsiburada',
+  'gratis',
+  'watsons',
+  'amazon',
+] as const;
+
+export type BuiltinStoreId = (typeof BUILTIN_STORE_IDS)[number];
+
+export type StoreId = string;
 
 export type SyncReplaceMode = 'replace' | 'merge';
 

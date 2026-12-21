@@ -13,7 +13,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { CART_EMOJI_OPTIONS, type StoreId } from '../types/cart';
-import { getStoreAdapter, STORE_LIST } from '../stores/registry';
+import { getStoreAdapter, useStoreList } from '../stores/registry';
 import { colors, radius } from '../theme/colors';
 import { StoreIcon } from './StoreIcon';
 
@@ -31,6 +31,7 @@ export function CreateCartModal({
   onSubmit,
 }: CreateCartModalProps) {
   const insets = useSafeAreaInsets();
+  const storeList = useStoreList();
   const [name, setName] = useState('');
   const [store, setStore] = useState<StoreId>(initialStore);
   const [emoji, setEmoji] = useState<string>(CART_EMOJI_OPTIONS[0]);
@@ -95,7 +96,7 @@ export function CreateCartModal({
 
           <Text style={styles.label}>Mağaza</Text>
           <View style={styles.storeRow}>
-            {STORE_LIST.map((item) => {
+            {storeList.map((item) => {
               const selected = store === item.id;
               return (
                 <Pressable

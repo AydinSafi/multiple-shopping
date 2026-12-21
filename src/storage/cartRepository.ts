@@ -13,14 +13,10 @@ import type { KeyValueStorage } from './storageDriver';
 const CARTS_STORAGE_KEY = 'multiple_shopping:carts:v1';
 const SETTINGS_STORAGE_KEY = 'multiple_shopping:settings:v1';
 
-function isValidStoreId(value: unknown): value is StoreId {
-  return (
-    value === 'trendyol' ||
-    value === 'hepsiburada' ||
-    value === 'gratis' ||
-    value === 'watsons' ||
-    value === 'amazon'
-  );
+const STORE_ID_RE = /^[a-z0-9][a-z0-9_-]{1,31}$/;
+
+export function isValidStoreId(value: unknown): value is StoreId {
+  return typeof value === 'string' && STORE_ID_RE.test(value);
 }
 
 function normalizeUrlKey(url: string): string {

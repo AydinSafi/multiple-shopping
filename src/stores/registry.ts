@@ -1,13 +1,20 @@
+import { useSyncExternalStore } from 'react';
 import { Linking } from 'react-native';
-import type { StoreId } from '../types/cart';
+import type { BuiltinStoreId, StoreId } from '../types/cart';
 import { amazonAdapter } from './adapters/amazon';
+import { createFallbackStoreAdapter, createGenericStoreAdapter } from './adapters/generic';
 import { gratisAdapter } from './adapters/gratis';
 import { hepsiburadaAdapter } from './adapters/hepsiburada';
 import { trendyolAdapter } from './adapters/trendyol';
 import { watsonsAdapter } from './adapters/watsons';
+import {
+  getDynamicStoreConfig,
+  getDynamicStoreConfigs,
+  subscribeRemoteConfig,
+} from './remoteConfig';
 import type { StoreAdapter, StoreMetadata } from './types';
 
-export const STORE_ADAPTERS: Record<StoreId, StoreAdapter> = {
+export const BUILTIN_STORE_ADAPTERS: Record<BuiltinStoreId, StoreAdapter> = {
   trendyol: trendyolAdapter,
   hepsiburada: hepsiburadaAdapter,
   gratis: gratisAdapter,
@@ -15,16 +22,45 @@ export const STORE_ADAPTERS: Record<StoreId, StoreAdapter> = {
   amazon: amazonAdapter,
 };
 
-export const STORE_LIST: StoreMetadata[] = [
-  trendyolAdapter.meta,
-  hepsiburadaAdapter.meta,
-  gratisAdapter.meta,
-  watsonsAdapter.meta,
-  amazonAdapter.meta,
-];
+export const STORE_ADAPTERS: Record<string, StoreAdapter> = BUILTIN_STORE_ADAPTERS;
+
+let cachedStoreList: StoreMetadata[] | null = null;
+subscribeRemoteConfig(() => {
+  cachedStoreList = null;
+});
+
+export function getStoreList(): StoreMetadata[] {
+  if (!cachedStoreList) {
+    const dynamicMetas = getDynamicStoreConfigs().map(
+      (def) => createGenericStoreAdapter(def).meta
+    );
+    cachedStoreList = [
+      trendyolAdapter.meta,
+      hepsiburadaAdapter.meta,
+      gratisAdapter.meta,
+      watsonsAdapter.meta,
+      amazonAdapter.meta,
+      ...dynamicMetas,
+    ];
+  }
+  return cachedStoreList;
+}
+
+export const STORE_LIST: StoreMetadata[] = getStoreList();
+
+export function useStoreList(): StoreMetadata[] {
+  return useSyncExternalStore(subscribeRemoteConfig, getStoreList, getStoreList);
+}
 
 export function getStoreAdapter(store: StoreId): StoreAdapter {
-  return STORE_ADAPTERS[store];
+  if (Object.prototype.hasOwnProperty.call(BUILTIN_STORE_ADAPTERS, store)) {
+    return BUILTIN_STORE_ADAPTERS[store as BuiltinStoreId];
+  }
+  const dynamicDef = getDynamicStoreConfig(store);
+  if (dynamicDef) {
+    return createGenericStoreAdapter(dynamicDef);
+  }
+  return createFallbackStoreAdapter(store);
 }
 
 export async function openNativeStoreCart(

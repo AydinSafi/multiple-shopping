@@ -17,7 +17,7 @@ import { ImportCartModal } from '@/components/ImportCartModal';
 import { StoreIcon } from '@/components/StoreIcon';
 import { useCarts } from '@/context/CartsContext';
 import { asyncStorageDriver } from '@/storage/storageDriver';
-import { getStoreAdapter, openNativeStoreCart, STORE_LIST } from '@/stores/registry';
+import { getStoreAdapter, openNativeStoreCart, useStoreList } from '@/stores/registry';
 import { MOBILE_BROWSER_USER_AGENT } from '@/stores/webviewConfig';
 import type { ExtractedCartItem, WebViewBridgeMessage } from '@/stores/types';
 import type { StoreId } from '@/types/cart';
@@ -35,14 +35,11 @@ interface LoginModalState {
 
 export default function StoresScreen() {
   const insets = useSafeAreaInsets();
+  const storeList = useStoreList();
   const { carts } = useCarts();
 
-  const [statuses, setStatuses] = useState<Record<StoreId, ConnectionStatus>>(
-    () =>
-      Object.fromEntries(STORE_LIST.map((s) => [s.id, 'unknown'])) as Record<
-        StoreId,
-        ConnectionStatus
-      >
+  const [statuses, setStatuses] = useState<Record<string, ConnectionStatus>>(() =>
+    Object.fromEntries(storeList.map((s) => [s.id, 'unknown']))
   );
   const [fetchingStore, setFetchingStore] = useState<StoreId | null>(null);
   const [loginModal, setLoginModal] = useState<LoginModalState | null>(null);
@@ -71,12 +68,12 @@ export default function StoresScreen() {
       .getItem(AUTH_STATUS_KEY)
       .then((raw) => {
         if (!raw) return;
-        const parsed = JSON.parse(raw) as Partial<Record<StoreId, ConnectionStatus>>;
+        const parsed = JSON.parse(raw) as Partial<Record<string, ConnectionStatus>>;
         setStatuses((prev) => {
           const next = { ...prev };
-          for (const s of STORE_LIST) {
-            if (parsed[s.id]) {
-              next[s.id] = parsed[s.id]!;
+          for (const [id, status] of Object.entries(parsed)) {
+            if (status === 'connected' || status === 'disconnected' || status === 'unknown') {
+              next[id] = status;
             }
           }
           return next;
@@ -93,13 +90,13 @@ export default function StoresScreen() {
     });
   };
 
-  const cartCounts = useMemo<Record<StoreId, number>>(() => {
-    const counts = Object.fromEntries(STORE_LIST.map((s) => [s.id, 0])) as Record<StoreId, number>;
+  const cartCounts = useMemo<Record<string, number>>(() => {
+    const counts: Record<string, number> = Object.fromEntries(storeList.map((s) => [s.id, 0]));
     for (const c of carts) {
       counts[c.store] = (counts[c.store] ?? 0) + 1;
     }
     return counts;
-  }, [carts]);
+  }, [carts, storeList]);
 
   const stopBgFetch = () => {
     if (bgTimeoutRef.current) {
@@ -237,7 +234,7 @@ export default function StoresScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {STORE_LIST.every((s) => statuses[s.id] !== 'connected') ? (
+        {storeList.every((s) => statuses[s.id] !== 'connected') ? (
           <View style={styles.introBanner}>
             <Ionicons name="sparkles-outline" size={18} color={colors.primary} />
             <Text style={styles.introText}>
@@ -247,12 +244,12 @@ export default function StoresScreen() {
           </View>
         ) : null}
 
-        {STORE_LIST.map((storeMeta) => {
+        {storeList.map((storeMeta) => {
           const storeId = storeMeta.id;
-          const status = statuses[storeId];
+          const status = statuses[storeId] ?? 'unknown';
           const isConnected = status === 'connected';
           const isBusy = fetchingStore === storeId;
-          const savedCount = cartCounts[storeId];
+          const savedCount = cartCounts[storeId] ?? 0;
 
           return (
             <View

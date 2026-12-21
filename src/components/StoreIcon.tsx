@@ -1,16 +1,18 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { getStoreAdapter } from '../stores/registry';
 import type { StoreId } from '../types/cart';
 
-const STORE_FAVICON_URLS: Record<StoreId, string> = {
-  trendyol: 'https://www.google.com/s2/favicons?domain=trendyol.com&sz=64',
-  hepsiburada: 'https://www.google.com/s2/favicons?domain=hepsiburada.com&sz=64',
-  gratis: 'https://www.google.com/s2/favicons?domain=gratis.com&sz=64',
-  watsons: 'https://www.google.com/s2/favicons?domain=watsons.com.tr&sz=64',
-  amazon: 'https://www.google.com/s2/favicons?domain=amazon.com.tr&sz=64',
-};
+function getFaviconUrl(homeUrl: string): string | null {
+  try {
+    const hostname = new URL(homeUrl).hostname.toLowerCase().replace(/^www\./, '');
+    if (!hostname || hostname === 'example.com') return null;
+    return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(hostname)}&sz=64`;
+  } catch {
+    return null;
+  }
+}
 
 interface StoreIconProps {
   store: StoreId;
@@ -19,10 +21,15 @@ interface StoreIconProps {
 
 export function StoreIcon({ store, size = 24 }: StoreIconProps) {
   const { meta } = getStoreAdapter(store);
+  const faviconUrl = getFaviconUrl(meta.homeUrl);
   const [failed, setFailed] = useState(false);
   const borderRadius = Math.round(size * 0.28);
 
-  if (failed) {
+  useEffect(() => {
+    setFailed(false);
+  }, [store, faviconUrl]);
+
+  if (failed || !faviconUrl) {
     return (
       <View
         style={[
@@ -60,7 +67,7 @@ export function StoreIcon({ store, size = 24 }: StoreIconProps) {
       ]}
     >
       <Image
-        source={{ uri: STORE_FAVICON_URLS[store] }}
+        source={{ uri: faviconUrl }}
         style={{ width: size, height: size, borderRadius }}
         cachePolicy="memory-disk"
         contentFit="cover"

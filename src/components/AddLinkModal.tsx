@@ -17,7 +17,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useCarts } from '../context/CartsContext';
-import { getStoreAdapter } from '../stores/registry';
+import { getStoreAdapter, useStoreList } from '../stores/registry';
 import { fetchProductMetadata, parseProductUrl } from '../stores/urlParser';
 import type { ExtractedCartItem, ParsedProductUrl } from '../stores/types';
 import { colors, radius } from '../theme/colors';
@@ -32,6 +32,7 @@ interface AddLinkModalProps {
 
 export function AddLinkModal({ visible, initialUrl, lockedCartId, onClose }: AddLinkModalProps) {
   const insets = useSafeAreaInsets();
+  const storeList = useStoreList();
   const { carts, addItemToCart, createCart } = useCarts();
   const [rawInput, setRawInput] = useState('');
   const [quantity, setQuantity] = useState(1);
@@ -41,7 +42,15 @@ export function AddLinkModal({ visible, initialUrl, lockedCartId, onClose }: Add
   const [saving, setSaving] = useState(false);
   const [meta, setMeta] = useState<Partial<ExtractedCartItem>>({});
 
-  const parsed: ParsedProductUrl | null = useMemo(() => parseProductUrl(rawInput), [rawInput]);
+  const parsed: ParsedProductUrl | null = useMemo(
+    () => parseProductUrl(rawInput),
+    [rawInput, storeList]
+  );
+
+  const supportedStoreNames = useMemo(
+    () => storeList.map((s) => s.displayName).join(', '),
+    [storeList]
+  );
 
   const compatibleCarts = useMemo(() => {
     if (!parsed) return [];
@@ -174,7 +183,7 @@ export function AddLinkModal({ visible, initialUrl, lockedCartId, onClose }: Add
             <TextInput
               value={rawInput}
               onChangeText={setRawInput}
-              placeholder="Trendyol, Hepsiburada, Gratis, Watsons veya Amazon TR linki..."
+              placeholder={`${supportedStoreNames} ürün linki...`}
               placeholderTextColor={colors.textMuted}
               style={styles.input}
               multiline
@@ -186,8 +195,8 @@ export function AddLinkModal({ visible, initialUrl, lockedCartId, onClose }: Add
               <View style={styles.warnBox}>
                 <Ionicons name="alert-circle-outline" size={16} color={colors.warning} />
                 <Text style={styles.warnText}>
-                  Desteklenen bir mağaza ürün linki algılanamadı. Trendyol, Hepsiburada, Gratis,
-                  Watsons ve Amazon TR linkleri (ty.gl, hb.biz, amzn.eu dahil) desteklenir.
+                  Desteklenen bir mağaza ürün linki algılanamadı. Desteklenen mağazalar:{' '}
+                  {supportedStoreNames}.
                 </Text>
               </View>
             ) : null}

@@ -18,7 +18,7 @@ import { CreateCartModal } from '@/components/CreateCartModal';
 import { StoreBadge } from '@/components/StoreBadge';
 import { StoreIcon } from '@/components/StoreIcon';
 import { useCarts } from '@/context/CartsContext';
-import { getStoreAdapter, STORE_LIST } from '@/stores/registry';
+import { getStoreAdapter, useStoreList } from '@/stores/registry';
 import type { SavedCart, StoreId } from '@/types/cart';
 import { colors, radius } from '@/theme/colors';
 import {
@@ -32,6 +32,7 @@ type FilterValue = 'all' | StoreId;
 
 export default function CartsHomeScreen() {
   const insets = useSafeAreaInsets();
+  const storeList = useStoreList();
   const { carts, loading, createCart, togglePinCart, pendingSharedUrl, setPendingSharedUrl } =
     useCarts();
   const [filter, setFilter] = useState<FilterValue>('all');
@@ -39,13 +40,13 @@ export default function CartsHomeScreen() {
   const [showAddLink, setShowAddLink] = useState(false);
   const [sharedUrlForModal, setSharedUrlForModal] = useState<string | null>(null);
 
-  const storeCounts = useMemo<Record<StoreId, number>>(() => {
-    const counts = Object.fromEntries(STORE_LIST.map((s) => [s.id, 0])) as Record<StoreId, number>;
+  const storeCounts = useMemo<Record<string, number>>(() => {
+    const counts: Record<string, number> = Object.fromEntries(storeList.map((s) => [s.id, 0]));
     for (const c of carts) {
       counts[c.store] = (counts[c.store] ?? 0) + 1;
     }
     return counts;
-  }, [carts]);
+  }, [carts, storeList]);
 
   useEffect(() => {
     if (pendingSharedUrl) {
@@ -221,7 +222,7 @@ export default function CartsHomeScreen() {
             Tümü ({carts.length})
           </Text>
         </Pressable>
-        {STORE_LIST.map((storeMeta) => {
+        {storeList.map((storeMeta) => {
           const active = filter === storeMeta.id;
           const count = storeCounts[storeMeta.id] ?? 0;
           return (

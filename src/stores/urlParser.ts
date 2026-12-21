@@ -1,4 +1,5 @@
 import type { StoreId } from '../types/cart';
+import { getDynamicStoreConfig, getDynamicStoreConfigs } from './remoteConfig';
 import type { ExtractedCartItem, ParsedProductUrl } from './types';
 
 const TRENDYOL_HOSTS = ['trendyol.com', 'www.trendyol.com', 'm.trendyol.com'];
@@ -64,6 +65,18 @@ function detectStoreByHost(hostname: string): { store: StoreId; isShortLink: boo
   if (AMAZON_HOSTS.includes(host) || host.endsWith('.amazon.com.tr')) {
     return { store: 'amazon', isShortLink: false };
   }
+
+  for (const def of getDynamicStoreConfigs()) {
+    if (
+      def.shortDomains?.some((suffix) => host === suffix || host.endsWith(`.${suffix}`))
+    ) {
+      return { store: def.id, isShortLink: true };
+    }
+    if (def.domains.some((suffix) => host === suffix || host.endsWith(`.${suffix}`))) {
+      return { store: def.id, isShortLink: false };
+    }
+  }
+
   return null;
 }
 
@@ -132,6 +145,7 @@ export function parseProductUrl(rawInput: string): ParsedProductUrl | null {
   if (!detected) return null;
 
   const { store, isShortLink } = detected;
+  const dynamicDef = getDynamicStoreConfig(store);
   let productId: string | null = null;
   let merchantId: string | null = null;
   let derivedTitle =
@@ -143,7 +157,9 @@ export function parseProductUrl(rawInput: string): ParsedProductUrl | null {
           ? 'Gratis Ürünü'
           : store === 'watsons'
             ? 'Watsons Ürünü'
-            : 'Amazon TR Ürünü';
+            : store === 'amazon'
+              ? 'Amazon TR Ürünü'
+              : `${dynamicDef?.displayName ?? store} Ürünü`;
 
   if (store === 'trendyol') {
     const match = url.pathname.match(/-p-(\d+)/i);
@@ -187,6 +203,39 @@ export function parseProductUrl(rawInput: string): ParsedProductUrl | null {
       derivedTitle = humanizeSlug(decodeURIComponent(slugMatch[1]));
     } else if (isShortLink) {
       derivedTitle = 'Amazon TR Ürünü (Kısa Link)';
+    }
+  } else {
+    let matchedProduct = false;
+    if (dynamicDef?.productUrlRegex) {
+      try {
+        const customRe = new RegExp(dynamicDef.productUrlRegex, 'i');
+        const customMatch = url.pathname.match(customRe) ?? url.toString().match(customRe);
+        if (customMatch) {
+          matchedProduct = true;
+          if (customMatch[1]) {
+            productId = customMatch[1];
+          }
+        }
+      } catch {
+        // Fall through to generic pattern
+      }
+    }
+    if (!productId) {
+      const genericMatch =
+        url.pathname.match(/-p-([A-Za-z0-9]+)/i) ??
+        url.pathname.match(/\/(?:p|dp)\/([A-Za-z0-9]+)/i);
+      if (genericMatch) {
+        matchedProduct = true;
+        productId = genericMatch[1];
+      }
+    }
+    if (isShortLink) {
+      derivedTitle = `${dynamicDef?.displayName ?? store} Ürünü (Kısa Link)`;
+    } else if (matchedProduct) {
+      const segment = getLastMeaningfulSegment(url.pathname);
+      if (segment) {
+        derivedTitle = humanizeSlug(decodeURIComponent(segment));
+      }
     }
   }
 
