@@ -74,8 +74,9 @@ export const trendyolAdapter: StoreAdapter = {
         }
       }
       var headerText = __norm((document.querySelector('header, nav') && document.querySelector('header, nav').innerText) || '');
-      var hasLoginPrompt = /giriş yap/.test(headerText) && !/hesabım/.test(headerText);
-      var loggedIn = onCartPage || !hasLoginPrompt || headerText.indexOf('hesabım') >= 0 || headerText.indexOf('çıkış') >= 0;
+      var hasAccountSignal = /hesabım|siparişlerim|çıkış/.test(headerText);
+      var hasLoginPrompt = /giriş yap/.test(headerText) && !hasAccountSignal;
+      var loggedIn = hasAccountSignal || !hasLoginPrompt;
       __post({ type: 'auth_status', loggedIn: loggedIn, url: url });
       `
     );
@@ -573,14 +574,24 @@ export const trendyolAdapter: StoreAdapter = {
       var desiredVariant = __norm(${variantTarget});
       if (desiredVariant) {
         var variantEls = Array.from(document.querySelectorAll('.sp-itm, [class*="size-variant"], [data-testid*="size-box"], button[class*="variant"]'));
+        var exactVariantEl = null;
+        var tokenVariantEl = null;
         for (var v = 0; v < variantEls.length; v++) {
           var vText = __norm(variantEls[v].innerText);
           var isSelected = /selected|active/.test(variantEls[v].className || '') || variantEls[v].getAttribute('aria-pressed') === 'true';
           var isDisabled = variantEls[v].disabled || /so|disabled|out-of-stock/.test(variantEls[v].className || '');
-          if (vText && (vText === desiredVariant || desiredVariant.indexOf(vText) >= 0) && !isSelected && !isDisabled) {
-            variantEls[v].click();
+          if (!vText || isDisabled) continue;
+          if (vText === desiredVariant) {
+            exactVariantEl = isSelected ? null : variantEls[v];
             break;
           }
+          if (!tokenVariantEl && !isSelected && __isVariantTokenMatch(vText, desiredVariant)) {
+            tokenVariantEl = variantEls[v];
+          }
+        }
+        var targetVariantEl = exactVariantEl || tokenVariantEl;
+        if (targetVariantEl) {
+          targetVariantEl.click();
         }
       }
 
@@ -833,16 +844,32 @@ export const trendyolAdapter: StoreAdapter = {
           var matchedVariant = null;
           var matchedOutOfStock = false;
           if (desiredVariant && variants.length > 0) {
+            var tokenMatchedVariant = null;
+            var tokenMatchedOutOfStock = false;
             for (var i = 0; i < variants.length; i++) {
               var v = variants[i];
               var vVal = __norm((v && (v.value || v.beautifiedValue || v.attributeValue || v.name)) || '');
-              if (vVal && (vVal === desiredVariant || desiredVariant.indexOf(vVal) >= 0)) {
+              if (!vVal) continue;
+              if (vVal === desiredVariant) {
                 if (v.inStock === false) {
                   matchedOutOfStock = true;
                 } else {
                   matchedVariant = v;
                   break;
                 }
+              } else if (!tokenMatchedVariant && __isVariantTokenMatch(vVal, desiredVariant)) {
+                if (v.inStock === false) {
+                  tokenMatchedOutOfStock = true;
+                } else {
+                  tokenMatchedVariant = v;
+                }
+              }
+            }
+            if (!matchedVariant && !matchedOutOfStock) {
+              if (tokenMatchedVariant) {
+                matchedVariant = tokenMatchedVariant;
+              } else if (tokenMatchedOutOfStock) {
+                matchedOutOfStock = true;
               }
             }
           }
@@ -853,6 +880,11 @@ export const trendyolAdapter: StoreAdapter = {
               success: false,
               message: 'Seçili beden/varyant tükenmiş (' + seed.variantLabel + ')'
             });
+            return;
+          }
+
+          if (desiredVariant && !matchedVariant) {
+            __post({ type: 'fast_add_fallback', reason: 'variant_not_found' });
             return;
           }
 

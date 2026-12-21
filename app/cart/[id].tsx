@@ -4,6 +4,7 @@ import {
   FlatList,
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -17,8 +18,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AddLinkModal } from '@/components/AddLinkModal';
 import { StoreBadge } from '@/components/StoreBadge';
 import { useCarts } from '@/context/CartsContext';
-import { getStoreAdapter } from '@/stores/registry';
-import type { CartExportPayload, CartItem } from '@/types/cart';
+import { getStoreAdapter, openNativeStoreCart } from '@/stores/registry';
+import { CART_EMOJI_OPTIONS, type CartExportPayload, type CartItem } from '@/types/cart';
 import { colors, radius } from '@/theme/colors';
 import {
   formatCurrencyTRY,
@@ -37,6 +38,7 @@ export default function CartDetailScreen() {
   const [showAddLink, setShowAddLink] = useState(false);
   const [showRename, setShowRename] = useState(false);
   const [renameText, setRenameText] = useState('');
+  const [renameEmoji, setRenameEmoji] = useState<string>(CART_EMOJI_OPTIONS[0]);
 
   if (!cart) {
     return (
@@ -55,14 +57,35 @@ export default function CartDetailScreen() {
 
   const handleRenameOpen = () => {
     setRenameText(cart.name);
+    setRenameEmoji(cart.emoji ?? CART_EMOJI_OPTIONS[0]);
     setShowRename(true);
   };
 
   const handleRenameSave = async () => {
     if (renameText.trim()) {
-      await renameCart(cart.id, renameText.trim());
+      await renameCart(cart.id, renameText.trim(), renameEmoji);
     }
     setShowRename(false);
+  };
+
+  const handleOpenMenu = () => {
+    Alert.alert(cart.name, 'Sepet işlemleri', [
+      { text: 'Ad & Simge Düzenle', onPress: handleRenameOpen },
+      { text: 'Sepeti Çoğalt', onPress: () => void handleDuplicate() },
+      { text: 'JSON Paylaş', onPress: () => void handleExportSingleCart() },
+      { text: 'Sepeti Sil', style: 'destructive', onPress: handleDeleteCart },
+      { text: 'Vazgeç', style: 'cancel' },
+    ]);
+  };
+
+  const handleOpenStoreApp = async () => {
+    const result = await openNativeStoreCart(cart.store);
+    if (!result.opened) {
+      Alert.alert(
+        'Uygulama Açılamadı',
+        `${adapter.meta.displayName} uygulaması bu cihazda açılamadı.`
+      );
+    }
   };
 
   const handleExportSingleCart = async () => {
@@ -142,13 +165,14 @@ export default function CartDetailScreen() {
         <View style={styles.itemControls}>
           <View style={styles.stepper}>
             <Pressable
-              style={styles.stepBtn}
+              style={[styles.stepBtn, item.quantity <= 1 && styles.stepBtnDisabled]}
+              disabled={item.quantity <= 1}
               onPress={() => updateItemQuantity(cart.id, item.id, item.quantity - 1)}
             >
               <Ionicons
-                name={item.quantity <= 1 ? 'trash-outline' : 'remove'}
+                name="remove"
                 size={16}
-                color={item.quantity <= 1 ? colors.danger : colors.text}
+                color={item.quantity <= 1 ? colors.textMuted : colors.text}
               />
             </Pressable>
             <Text style={styles.qtyText}>{item.quantity}</Text>
@@ -165,7 +189,7 @@ export default function CartDetailScreen() {
             onPress={() => removeItem(cart.id, item.id)}
             hitSlop={8}
           >
-            <Ionicons name="trash-outline" size={18} color={colors.textMuted} />
+            <Ionicons name="trash-outline" size={18} color={colors.danger} />
           </Pressable>
         </View>
       </View>
@@ -178,20 +202,9 @@ export default function CartDetailScreen() {
         options={{
           title: `${cart.emoji ?? '🛒'} ${cart.name}`,
           headerRight: () => (
-            <View style={styles.headerActions}>
-              <Pressable onPress={handleExportSingleCart} hitSlop={8}>
-                <Ionicons name="share-outline" size={20} color={colors.text} />
-              </Pressable>
-              <Pressable onPress={handleRenameOpen} hitSlop={8}>
-                <Ionicons name="create-outline" size={21} color={colors.text} />
-              </Pressable>
-              <Pressable onPress={handleDuplicate} hitSlop={8}>
-                <Ionicons name="copy-outline" size={20} color={colors.text} />
-              </Pressable>
-              <Pressable onPress={handleDeleteCart} hitSlop={8}>
-                <Ionicons name="trash-outline" size={20} color={colors.danger} />
-              </Pressable>
-            </View>
+            <Pressable onPress={handleOpenMenu} hitSlop={10} style={styles.menuBtn}>
+              <Ionicons name="ellipsis-horizontal" size={22} color={colors.text} />
+            </Pressable>
           ),
         }}
       />
@@ -200,7 +213,10 @@ export default function CartDetailScreen() {
         data={cart.items}
         keyExtractor={(item) => item.id}
         renderItem={renderItem}
-        contentContainerStyle={styles.listContent}
+        contentContainerStyle={[
+          styles.listContent,
+          { paddingBottom: 118 + Math.max(insets.bottom, 16) },
+        ]}
         ListHeaderComponent={
           <View style={styles.topSection}>
             <View style={styles.metaBar}>
@@ -220,15 +236,10 @@ export default function CartDetailScreen() {
               </Pressable>
               <Pressable
                 style={[styles.addBtn, styles.addBtnSecondary]}
-                onPress={() =>
-                  router.navigate({
-                    pathname: '/(tabs)/browser',
-                    params: { store: cart.store },
-                  })
-                }
+                onPress={handleOpenStoreApp}
               >
-                <Ionicons name="globe-outline" size={17} color={colors.primary} />
-                <Text style={styles.addBtnSecondaryText}>Tarayıcıda Bul</Text>
+                <Ionicons name="open-outline" size={17} color={colors.primary} />
+                <Text style={styles.addBtnSecondaryText}>Uygulamayı Aç</Text>
               </Pressable>
             </View>
           </View>
@@ -238,7 +249,7 @@ export default function CartDetailScreen() {
             <Ionicons name="bag-add-outline" size={36} color={colors.textMuted} />
             <Text style={styles.emptyTitle}>Bu sepette henüz ürün yok</Text>
             <Text style={styles.emptySub}>
-              Ürün linkini yapıştırın veya tarayıcıda gezinirken beğendiğiniz ürünü kaydedin.
+              Ürün linkini yapıştırın veya mağaza uygulamasında Paylaş → Sepetlerim ile ekleyin.
             </Text>
           </View>
         }
@@ -266,8 +277,8 @@ export default function CartDetailScreen() {
           ]}
           onPress={handleStartSync}
         >
-          <Text style={styles.syncBtnText}>
-            Sepete Git ({adapter.meta.displayName}'da Aç)
+          <Text style={styles.syncBtnText} numberOfLines={1}>
+            Sepete Git ({adapter.meta.displayName}&apos;da Aç)
           </Text>
           <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
         </Pressable>
@@ -288,7 +299,7 @@ export default function CartDetailScreen() {
         <View style={styles.modalOverlay}>
           <Pressable style={styles.backdrop} onPress={() => setShowRename(false)} />
           <View style={styles.renameCard}>
-            <Text style={styles.renameTitle}>Sepet Adını Düzenle</Text>
+            <Text style={styles.renameTitle}>Sepet Adı ve Simgesi</Text>
             <TextInput
               value={renameText}
               onChangeText={setRenameText}
@@ -297,6 +308,22 @@ export default function CartDetailScreen() {
               returnKeyType="done"
               onSubmitEditing={handleRenameSave}
             />
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <View style={styles.emojiRow}>
+                {CART_EMOJI_OPTIONS.map((opt) => {
+                  const selected = renameEmoji === opt;
+                  return (
+                    <Pressable
+                      key={opt}
+                      style={[styles.emojiOption, selected && styles.emojiSelected]}
+                      onPress={() => setRenameEmoji(opt)}
+                    >
+                      <Text style={styles.emojiText}>{opt}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </ScrollView>
             <View style={styles.renameActions}>
               <Pressable
                 style={[styles.renameBtn, styles.renameCancel]}
@@ -323,10 +350,8 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
+  menuBtn: {
+    padding: 4,
   },
   listContent: {
     padding: 16,
@@ -450,6 +475,9 @@ const styles = StyleSheet.create({
     height: 28,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  stepBtnDisabled: {
+    opacity: 0.35,
   },
   qtyText: {
     minWidth: 24,
@@ -579,6 +607,27 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     fontSize: 15,
     color: colors.text,
+  },
+  emojiRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  emojiOption: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.background,
+    borderWidth: 1.5,
+    borderColor: 'transparent',
+  },
+  emojiSelected: {
+    borderColor: colors.primary,
+    backgroundColor: colors.surfaceMuted,
+  },
+  emojiText: {
+    fontSize: 20,
   },
   renameActions: {
     flexDirection: 'row',

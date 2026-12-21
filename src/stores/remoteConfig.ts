@@ -18,6 +18,7 @@ export interface StoreSelectorConfig {
   deleteItemApiBaseUrl?: string | null;
   addItemApiUrl?: string | null;
   productDetailApiUrl?: string | null;
+  cartApiBaseUrl?: string | null;
   defaultCampaignId?: number;
   addItemPayloadFields?: AddItemPayloadFieldMap;
   addItemExtraHeaders?: Record<string, string>;
@@ -138,6 +139,95 @@ export const BUILTIN_ADAPTERS_CONFIG: RemoteAdaptersConfig = {
         '[id*="app-banner"]',
       ],
     },
+    gratis: {
+      cartApiBaseUrl: 'https://api.gratis.retter.io/1oakekr4e/CALL/Cart',
+      cartRowSelectors: [
+        '[class*="cart-item"]',
+        '[class*="basket-item"]',
+        '[data-testid*="cart-item"]',
+        'app-cart-item',
+      ],
+      removeButtonSelectors: [
+        'button[aria-label*="Sil" i]',
+        'button[aria-label*="Kaldır" i]',
+        'button[class*="delete" i]',
+        'button[class*="remove" i]',
+        'button[class*="trash" i]',
+        '[data-testid*="delete" i]',
+        '[data-testid*="remove" i]',
+      ],
+      addToCartSelectors: [
+        'button[data-testid="add-to-cart"]',
+        'button[class*="add-to-cart" i]',
+        'button[class*="add-to-basket" i]',
+        'button.add-to-cart',
+      ],
+      promoHideSelectors: [
+        '[class*="app-banner"]',
+        '[class*="smart-banner"]',
+        '[class*="smartbanner"]',
+        '[class*="download-app"]',
+        '[class*="open-in-app"]',
+        '[id*="app-banner"]',
+        '[id*="smart-banner"]',
+      ],
+    },
+    watsons: {
+      cartApiBaseUrl: 'https://api.watsons.com.tr/api/v2/wtctr-spa/users/current/carts',
+      cartRowSelectors: [
+        '[class*="cart-item"]',
+        '[class*="cx-cart-item"]',
+        'e2-cart-item',
+        '[data-testid*="cart-item"]',
+      ],
+      removeButtonSelectors: [
+        'button[aria-label*="Sil" i]',
+        'button[aria-label*="Kaldır" i]',
+        'button[class*="delete" i]',
+        'button[class*="remove" i]',
+        'button[class*="trash" i]',
+        '[data-testid*="delete" i]',
+        '[data-testid*="remove" i]',
+      ],
+      addToCartSelectors: [
+        'button[data-testid="add-to-cart"]',
+        'button[class*="add-to-cart" i]',
+        'button[class*="add-to-bag" i]',
+        'button.add-to-cart',
+      ],
+      promoHideSelectors: [
+        '[class*="app-banner"]',
+        '[class*="smart-banner"]',
+        '[class*="smartbanner"]',
+        '[class*="download-app"]',
+        '[class*="open-in-app"]',
+        '[id*="app-banner"]',
+        '[id*="smart-banner"]',
+      ],
+    },
+    amazon: {
+      cartRowSelectors: [
+        'div[data-asin].sc-list-item[data-itemid]',
+        'div.sc-list-item[data-asin]',
+      ],
+      removeButtonSelectors: [
+        'input[data-action="delete"]',
+        '[data-action="delete"] input',
+        'button[data-action="delete"]',
+      ],
+      addToCartSelectors: [
+        '#add-to-cart-button',
+        'input[name="submit.add-to-cart"]',
+        '#add-to-cart-button-ubb',
+      ],
+      promoHideSelectors: [
+        '#nav-smartbanner',
+        '[class*="smart-banner"]',
+        '[class*="smartbanner"]',
+        '[id*="app-banner"]',
+        '[class*="app-banner"]',
+      ],
+    },
   },
 };
 
@@ -166,6 +256,9 @@ function sanitizeSelectorList(raw: unknown, fallback: string[]): string[] {
 const ALLOWED_API_HOST_SUFFIXES: Record<StoreId, string[]> = {
   trendyol: ['trendyol.com'],
   hepsiburada: ['hepsiburada.com'],
+  gratis: ['gratis.com', 'gratis.retter.io'],
+  watsons: ['watsons.com.tr'],
+  amazon: ['amazon.com.tr'],
 };
 
 const SAFE_FIELD_NAME_RE = /^[A-Za-z_][A-Za-z0-9_.-]{0,48}$/;
@@ -176,6 +269,7 @@ function sanitizeOptionalStoreHttpsUrl(
   raw: unknown,
   fallback?: string | null
 ): string | null {
+  if (raw === null) return null;
   if (typeof raw !== 'string') return fallback ?? null;
   const trimmed = raw.trim();
   try {
@@ -268,6 +362,11 @@ function mergeStoreSelectors(
       obj.productDetailApiUrl,
       fallback.productDetailApiUrl
     ),
+    cartApiBaseUrl: sanitizeOptionalStoreHttpsUrl(
+      store,
+      obj.cartApiBaseUrl,
+      fallback.cartApiBaseUrl
+    ),
     defaultCampaignId,
     addItemPayloadFields: sanitizePayloadFields(
       obj.addItemPayloadFields,
@@ -309,6 +408,21 @@ export function parseRemoteAdaptersConfig(raw: unknown): RemoteAdaptersConfig | 
         'hepsiburada',
         storesObj.hepsiburada,
         BUILTIN_ADAPTERS_CONFIG.stores.hepsiburada
+      ),
+      gratis: mergeStoreSelectors(
+        'gratis',
+        storesObj.gratis,
+        BUILTIN_ADAPTERS_CONFIG.stores.gratis
+      ),
+      watsons: mergeStoreSelectors(
+        'watsons',
+        storesObj.watsons,
+        BUILTIN_ADAPTERS_CONFIG.stores.watsons
+      ),
+      amazon: mergeStoreSelectors(
+        'amazon',
+        storesObj.amazon,
+        BUILTIN_ADAPTERS_CONFIG.stores.amazon
       ),
     },
   };

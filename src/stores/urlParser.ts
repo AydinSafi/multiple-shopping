@@ -5,6 +5,20 @@ const TRENDYOL_HOSTS = ['trendyol.com', 'www.trendyol.com', 'm.trendyol.com'];
 const TRENDYOL_SHORT_HOSTS = ['ty.gl'];
 const HEPSIBURADA_HOSTS = ['hepsiburada.com', 'www.hepsiburada.com', 'm.hepsiburada.com'];
 const HEPSIBURADA_SHORT_HOSTS = ['app.hb.biz', 'hb.biz'];
+const GRATIS_HOSTS = ['gratis.com', 'www.gratis.com', 'm.gratis.com'];
+const WATSONS_HOSTS = ['watsons.com.tr', 'www.watsons.com.tr', 'm.watsons.com.tr'];
+const AMAZON_HOSTS = ['amazon.com.tr', 'www.amazon.com.tr', 'm.amazon.com.tr'];
+const AMAZON_SHORT_HOSTS = ['amzn.eu', 'amzn.to'];
+
+const WAF_TITLE_RE =
+  /^(?:just a moment|access denied|attention required|please wait|403 forbidden|robot|güvenlik doğrulaması|verify you are human)/i;
+
+function sanitizeExtractedTitle(raw?: string | null): string | undefined {
+  if (!raw) return undefined;
+  const cleaned = raw.trim();
+  if (!cleaned || WAF_TITLE_RE.test(cleaned)) return undefined;
+  return cleaned;
+}
 
 function humanizeSlug(slug: string): string {
   const cleaned = slug
@@ -37,6 +51,18 @@ function detectStoreByHost(hostname: string): { store: StoreId; isShortLink: boo
   }
   if (HEPSIBURADA_HOSTS.includes(host) || host.endsWith('.hepsiburada.com')) {
     return { store: 'hepsiburada', isShortLink: false };
+  }
+  if (GRATIS_HOSTS.includes(host) || host.endsWith('.gratis.com')) {
+    return { store: 'gratis', isShortLink: false };
+  }
+  if (WATSONS_HOSTS.includes(host) || host.endsWith('.watsons.com.tr')) {
+    return { store: 'watsons', isShortLink: false };
+  }
+  if (AMAZON_SHORT_HOSTS.includes(host) || host.endsWith('.amzn.eu') || host.endsWith('.amzn.to')) {
+    return { store: 'amazon', isShortLink: true };
+  }
+  if (AMAZON_HOSTS.includes(host) || host.endsWith('.amazon.com.tr')) {
+    return { store: 'amazon', isShortLink: false };
   }
   return null;
 }
@@ -108,7 +134,16 @@ export function parseProductUrl(rawInput: string): ParsedProductUrl | null {
   const { store, isShortLink } = detected;
   let productId: string | null = null;
   let merchantId: string | null = null;
-  let derivedTitle = store === 'trendyol' ? 'Trendyol Ürünü' : 'Hepsiburada Ürünü';
+  let derivedTitle =
+    store === 'trendyol'
+      ? 'Trendyol Ürünü'
+      : store === 'hepsiburada'
+        ? 'Hepsiburada Ürünü'
+        : store === 'gratis'
+          ? 'Gratis Ürünü'
+          : store === 'watsons'
+            ? 'Watsons Ürünü'
+            : 'Amazon TR Ürünü';
 
   if (store === 'trendyol') {
     const match = url.pathname.match(/-p-(\d+)/i);
@@ -120,7 +155,7 @@ export function parseProductUrl(rawInput: string): ParsedProductUrl | null {
     } else if (isShortLink) {
       derivedTitle = 'Trendyol Ürünü (Kısa Link)';
     }
-  } else {
+  } else if (store === 'hepsiburada') {
     const match = url.pathname.match(/-(?:p|pm)-([A-Za-z0-9]+)/i);
     productId = match ? match[1].toUpperCase() : null;
     merchantId = url.searchParams.get('magaza');
@@ -130,6 +165,29 @@ export function parseProductUrl(rawInput: string): ParsedProductUrl | null {
     } else if (isShortLink) {
       derivedTitle = 'Hepsiburada Ürünü (Kısa Link)';
     }
+  } else if (store === 'gratis') {
+    const match = url.pathname.match(/-p-(\d+)/i);
+    productId = match ? match[1] : null;
+    if (match) {
+      const segment = getLastMeaningfulSegment(url.pathname);
+      derivedTitle = humanizeSlug(segment);
+    }
+  } else if (store === 'watsons') {
+    const match = url.pathname.match(/\/p\/(?:BP_)?(\d+)/i);
+    productId = match ? match[1] : null;
+    const slugMatch = url.pathname.match(/\/([^/]+)\/p\/(?:BP_)?\d+/i);
+    if (slugMatch && slugMatch[1]) {
+      derivedTitle = humanizeSlug(slugMatch[1]);
+    }
+  } else if (store === 'amazon') {
+    const match = url.pathname.match(/\/(?:dp|gp\/product)\/([A-Z0-9]{10})/i);
+    productId = match ? match[1].toUpperCase() : null;
+    const slugMatch = url.pathname.match(/\/([^/]+)\/dp\/[A-Z0-9]{10}/i);
+    if (slugMatch && slugMatch[1] && slugMatch[1].toLowerCase() !== 'gp') {
+      derivedTitle = humanizeSlug(decodeURIComponent(slugMatch[1]));
+    } else if (isShortLink) {
+      derivedTitle = 'Amazon TR Ürünü (Kısa Link)';
+    }
   }
 
   // Keep useful merchant/variant params while dropping tracking parameters.
@@ -137,8 +195,10 @@ export function parseProductUrl(rawInput: string): ParsedProductUrl | null {
   normalized.hash = '';
   const allowedParams =
     store === 'trendyol'
-      ? ['merchantId', 'boutiqueId', 'filterOverPriceListings']
-      : ['magaza', 'ozellik'];
+      ? ['merchantId', 'boutiqueId', 'itemNumber', 'filterOverPriceListings']
+      : store === 'hepsiburada'
+        ? ['magaza', 'ozellik']
+        : [];
   const kept = new URLSearchParams();
   for (const key of allowedParams) {
     const value = url.searchParams.get(key);
@@ -262,7 +322,7 @@ export async function fetchProductMetadata(
     const finalUrl = response.url || parsed.normalizedUrl;
     const reparsed = parseProductUrl(finalUrl);
     const result: Partial<ExtractedCartItem> = {
-      productUrl: reparsed?.normalizedUrl ?? finalUrl,
+      productUrl: reparsed ? reparsed.normalizedUrl : parsed.normalizedUrl,
       productId: reparsed?.productId ?? parsed.productId,
       merchantId: reparsed?.merchantId ?? parsed.merchantId,
     };
@@ -282,13 +342,17 @@ export async function fetchProductMetadata(
       extractMetaContent(html, 'og:price:amount');
 
     const title =
-      jsonLd.title ??
-      ogTitle?.replace(/\s*[-|]\s*(Trendyol|Hepsiburada).*$/i, '').trim() ??
-      (titleTagMatch
-        ? decodeHtmlEntities(titleTagMatch[1])
-            .replace(/\s*[-|]\s*(Trendyol|Hepsiburada).*$/i, '')
-            .trim()
-        : undefined) ??
+      sanitizeExtractedTitle(jsonLd.title) ??
+      sanitizeExtractedTitle(
+        ogTitle?.replace(/\s*[-|:]\s*(Trendyol|Hepsiburada|Gratis|Watsons|Amazon(?:\.com\.tr)?).*$/i, '').trim()
+      ) ??
+      sanitizeExtractedTitle(
+        titleTagMatch
+          ? decodeHtmlEntities(titleTagMatch[1])
+              .replace(/\s*[-|:]\s*(Trendyol|Hepsiburada|Gratis|Watsons|Amazon(?:\.com\.tr)?).*$/i, '')
+              .trim()
+          : undefined
+      ) ??
       reparsed?.derivedTitle;
 
     if (title) result.title = title;

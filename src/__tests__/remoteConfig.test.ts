@@ -159,4 +159,66 @@ describe('remoteConfig', () => {
       'x-web-req-source': 'CustomGateway',
     });
   });
+
+  it('supports explicit null kill-switch for API URLs and allowlists Gratis Retter API', () => {
+    const parsed = parseRemoteAdaptersConfig({
+      schemaVersion: 1,
+      version: '2026.12.21-killswitch',
+      updatedAt: '2026-12-21T22:00:00Z',
+      stores: {
+        trendyol: {
+          addItemApiUrl: null,
+        },
+        gratis: {
+          cartApiBaseUrl: 'https://api.gratis.retter.io/1oakekr4e/CALL/Cart',
+          basketItemsApiUrl: 'https://evil.example.com/gratis',
+        },
+      },
+    });
+
+    expect(parsed).not.toBeNull();
+    // Explicit null disables the API endpoint (kill-switch)
+    expect(parsed?.stores.trendyol.addItemApiUrl).toBeNull();
+    // Omitted field still falls back to built-in
+    expect(parsed?.stores.trendyol.basketItemsApiUrl).toBe(
+      BUILTIN_ADAPTERS_CONFIG.stores.trendyol.basketItemsApiUrl
+    );
+    // Gratis Retter API is allowlisted
+    expect(parsed?.stores.gratis.cartApiBaseUrl).toBe(
+      'https://api.gratis.retter.io/1oakekr4e/CALL/Cart'
+    );
+    // Evil domain rejected for Gratis
+    expect(parsed?.stores.gratis.basketItemsApiUrl).toBeNull();
+  });
+
+  it('allowlists Watsons and Amazon TR domains and rejects untrusted hosts', () => {
+    const parsed = parseRemoteAdaptersConfig({
+      schemaVersion: 1,
+      version: '2026.12.21-5stores',
+      updatedAt: '2026-12-21T23:00:00Z',
+      stores: {
+        watsons: {
+          cartApiBaseUrl: 'https://api.watsons.com.tr/api/v2/wtctr-spa/users/current/carts',
+          basketItemsApiUrl: 'https://evil.example.com/watsons',
+        },
+        amazon: {
+          addToCartSelectors: ['#add-to-cart-button', '#custom-amz-add'],
+          basketItemsApiUrl: 'https://www.amazon.com.tr/gp/cart/api',
+          addItemApiUrl: 'https://evil.example.com/amazon',
+        },
+      },
+    });
+
+    expect(parsed).not.toBeNull();
+    expect(parsed?.stores.watsons.cartApiBaseUrl).toBe(
+      'https://api.watsons.com.tr/api/v2/wtctr-spa/users/current/carts'
+    );
+    expect(parsed?.stores.watsons.basketItemsApiUrl).toBeNull();
+    expect(parsed?.stores.amazon.addToCartSelectors).toEqual([
+      '#add-to-cart-button',
+      '#custom-amz-add',
+    ]);
+    expect(parsed?.stores.amazon.basketItemsApiUrl).toBe('https://www.amazon.com.tr/gp/cart/api');
+    expect(parsed?.stores.amazon.addItemApiUrl).toBeNull();
+  });
 });

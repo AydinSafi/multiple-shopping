@@ -2,7 +2,9 @@ import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,6 +14,7 @@ import {
   View,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useCarts } from '@/context/CartsContext';
 import {
@@ -34,6 +37,7 @@ function formatConfigSource(source: RemoteConfigStatus['source']): string {
 }
 
 export default function SettingsScreen() {
+  const insets = useSafeAreaInsets();
   const { settings, updateSettings, exportBackupJson, importBackupJson, carts } = useCarts();
   const [showImportModal, setShowImportModal] = useState(false);
   const [backupInput, setBackupInput] = useState('');
@@ -89,7 +93,11 @@ export default function SettingsScreen() {
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <View style={styles.container}>
+      <View style={[styles.headerBar, { paddingTop: Math.max(insets.top, 8) + 6 }]}>
+        <Text style={styles.headerTitle}>Ayarlar</Text>
+      </View>
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
       <Text style={styles.sectionTitle}>Sepet Aktarım Davranışı</Text>
       <View style={styles.card}>
         <Pressable
@@ -135,8 +143,7 @@ export default function SettingsScreen() {
           <View style={{ flex: 1 }}>
             <Text style={styles.optionTitle}>Aktarım bitince uygulamayı otomatik aç</Text>
             <Text style={styles.optionDesc}>
-              Açık olduğunda, ürünler eklendikten sonra doğrudan Trendyol/Hepsiburada uygulaması
-              açılır.
+              Açık olduğunda, ürünler eklendikten sonra doğrudan ilgili mağaza uygulaması açılır.
             </Text>
           </View>
           <Switch
@@ -197,8 +204,8 @@ export default function SettingsScreen() {
       <View style={styles.infoCard}>
         <Ionicons name="shield-checkmark-outline" size={22} color={colors.success} />
         <Text style={styles.infoText}>
-          Tüm sepetleriniz yalnızca bu cihazda saklanır. Trendyol ve Hepsiburada oturumlarınız
-          uygulama içi tarayıcıda kalır; şifreleriniz hiçbir sunucuya gönderilmez.
+          Tüm sepetleriniz yalnızca bu cihazda saklanır. Mağaza oturumlarınız bu cihazdaki
+          oturumunuzda kalır; şifreleriniz hiçbir sunucuya gönderilmez.
         </Text>
       </View>
 
@@ -208,9 +215,13 @@ export default function SettingsScreen() {
         transparent
         onRequestClose={() => setShowImportModal(false)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalOverlay}
+        >
           <Pressable style={styles.backdrop} onPress={() => setShowImportModal(false)} />
-          <View style={styles.sheet}>
+          <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) + 16 }]}>
+            <View style={styles.dragHandle} />
             <Text style={styles.sheetTitle}>JSON Yedeği İçe Aktar</Text>
             <TextInput
               value={backupInput}
@@ -240,9 +251,10 @@ export default function SettingsScreen() {
               </Pressable>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
-    </ScrollView>
+      </ScrollView>
+    </View>
   );
 }
 
@@ -250,6 +262,21 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.background,
+  },
+  headerBar: {
+    backgroundColor: colors.surface,
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  headerTitle: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  scroll: {
+    flex: 1,
   },
   content: {
     padding: 16,
@@ -339,8 +366,17 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
-    padding: 20,
+    paddingHorizontal: 20,
+    paddingTop: 12,
     paddingBottom: 32,
+  },
+  dragHandle: {
+    alignSelf: 'center',
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.border,
+    marginBottom: 12,
   },
   sheetTitle: {
     fontSize: 17,

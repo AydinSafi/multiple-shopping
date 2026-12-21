@@ -22,6 +22,12 @@ export const colors = {
   trendyolSoft: '#FFF3EB',
   hepsiburada: '#FF6000',
   hepsiburadaSoft: '#FFF1E8',
+  gratis: '#7B2D8E',
+  gratisSoft: '#F5EBF8',
+  watsons: '#009BA4',
+  watsonsSoft: '#E6F7F8',
+  amazon: '#232F3E',
+  amazonSoft: '#EEF2F6',
 } as const;
 
 export const radius = {

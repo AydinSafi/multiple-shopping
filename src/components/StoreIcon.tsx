@@ -7,6 +7,9 @@ import type { StoreId } from '../types/cart';
 const STORE_FAVICON_URLS: Record<StoreId, string> = {
   trendyol: 'https://www.google.com/s2/favicons?domain=trendyol.com&sz=64',
   hepsiburada: 'https://www.google.com/s2/favicons?domain=hepsiburada.com&sz=64',
+  gratis: 'https://www.google.com/s2/favicons?domain=gratis.com&sz=64',
+  watsons: 'https://www.google.com/s2/favicons?domain=watsons.com.tr&sz=64',
+  amazon: 'https://www.google.com/s2/favicons?domain=amazon.com.tr&sz=64',
 };
 
 interface StoreIconProps {

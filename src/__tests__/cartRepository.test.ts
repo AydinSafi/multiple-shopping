@@ -130,4 +130,86 @@ describe('CartRepository', () => {
     expect(list[0].id).toBe(second.id);
     expect(list[1].isPinned).toBe(false);
   });
+
+  it('serializes concurrent writes without clobbering updates', async () => {
+    const repo = createRepo();
+    const cart = await repo.createCart({ name: 'Hızlı Ekleme', store: 'gratis' });
+
+    await Promise.all([
+      repo.addItemToCart(cart.id, {
+        store: 'gratis',
+        productUrl: 'https://www.gratis.com/urun-p-101',
+        productId: '101',
+        title: 'Maskara',
+        quantity: 1,
+      }),
+      repo.addItemToCart(cart.id, {
+        store: 'gratis',
+        productUrl: 'https://www.gratis.com/urun-p-101',
+        productId: '101',
+        title: 'Maskara',
+        quantity: 1,
+      }),
+      repo.addItemToCart(cart.id, {
+        store: 'gratis',
+        productUrl: 'https://www.gratis.com/urun-p-202',
+        productId: '202',
+        title: 'Ruj',
+        quantity: 2,
+      }),
+    ]);
+
+    const loaded = await repo.getCart(cart.id);
+    expect(loaded?.items).toHaveLength(2);
+    const mascara = loaded?.items.find((i) => i.productId === '101');
+    const lipstick = loaded?.items.find((i) => i.productId === '202');
+    expect(mascara?.quantity).toBe(2);
+    expect(lipstick?.quantity).toBe(2);
+  });
+
+  it('preserves listingId, campaignId, variantId, and isPinned across merges and backup import', async () => {
+    const repoA = createRepo();
+    const cart = await repoA.createCart({
+      name: 'Favori Sepet',
+      store: 'trendyol',
+      items: [
+        {
+          store: 'trendyol',
+          productUrl: 'https://www.trendyol.com/a/b-p-555',
+          productId: '555',
+          merchantId: '100',
+          listingId: 'list-1',
+          campaignId: 61,
+          variantId: 'var-xl',
+          variantLabel: 'XL',
+          title: 'Tişört',
+          quantity: 1,
+        },
+      ],
+    });
+    await repoA.togglePinCart(cart.id);
+
+    // Merging same product without listingId/campaignId/variantId must preserve existing values
+    const merged = await repoA.addItemToCart(cart.id, {
+      store: 'trendyol',
+      productUrl: 'https://www.trendyol.com/a/b-p-555',
+      productId: '555',
+      variantLabel: 'XL',
+      title: 'Tişört',
+      quantity: 1,
+    });
+    expect(merged?.items[0].quantity).toBe(2);
+    expect(merged?.items[0].listingId).toBe('list-1');
+    expect(merged?.items[0].campaignId).toBe(61);
+    expect(merged?.items[0].variantId).toBe('var-xl');
+
+    const json = await repoA.exportBackupJson();
+    const repoB = createRepo();
+    await repoB.importBackupJson(json);
+    const [imported] = await repoB.listCarts();
+    expect(imported.isPinned).toBe(true);
+    expect(imported.items[0].listingId).toBe('list-1');
+    expect(imported.items[0].campaignId).toBe(61);
+    expect(imported.items[0].variantId).toBe('var-xl');
+  });
 });

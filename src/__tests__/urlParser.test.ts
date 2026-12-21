@@ -35,9 +35,9 @@ describe('parsePriceText', () => {
 });
 
 describe('parseProductUrl', () => {
-  it('parses full Trendyol product URLs and preserves merchantId', () => {
+  it('parses full Trendyol product URLs and preserves merchantId and itemNumber', () => {
     const parsed = parseProductUrl(
-      'https://www.trendyol.com/nike/erkek-kosu-ayakkabi-p-12345678?merchantId=99&boutiqueId=5&utm_source=share'
+      'https://www.trendyol.com/nike/erkek-kosu-ayakkabi-p-12345678?merchantId=99&boutiqueId=5&itemNumber=778899&utm_source=share'
     );
     expect(parsed).not.toBeNull();
     expect(parsed?.store).toBe('trendyol');
@@ -45,6 +45,7 @@ describe('parseProductUrl', () => {
     expect(parsed?.merchantId).toBe('99');
     expect(parsed?.isShortLink).toBe(false);
     expect(parsed?.normalizedUrl).toContain('merchantId=99');
+    expect(parsed?.normalizedUrl).toContain('itemNumber=778899');
     expect(parsed?.normalizedUrl).not.toContain('utm_source');
     expect(parsed?.derivedTitle).toBe('Erkek Kosu Ayakkabi');
   });
@@ -77,6 +78,62 @@ describe('parseProductUrl', () => {
     const parsed = parseProductUrl('https://app.hb.biz/AbCdEf');
     expect(parsed?.store).toBe('hepsiburada');
     expect(parsed?.isShortLink).toBe(true);
+  });
+
+  it('parses Gratis product URLs and derives slug title', () => {
+    const parsed = parseProductUrl(
+      'https://www.gratis.com/maybelline-new-york-lash-sensational-maskara-p-10002495?utm_medium=share'
+    );
+    expect(parsed).not.toBeNull();
+    expect(parsed?.store).toBe('gratis');
+    expect(parsed?.productId).toBe('10002495');
+    expect(parsed?.isShortLink).toBe(false);
+    expect(parsed?.normalizedUrl).toBe(
+      'https://www.gratis.com/maybelline-new-york-lash-sensational-maskara-p-10002495'
+    );
+    expect(parsed?.derivedTitle).toBe('Maybelline New York Lash Sensational Maskara');
+  });
+
+  it('parses Watsons product URLs with BP_ and numeric codes', () => {
+    const p1 = parseProductUrl(
+      'https://www.watsons.com.tr/loreal-paris-telescopic-maskara/p/BP_112233?utm_source=app'
+    );
+    expect(p1).not.toBeNull();
+    expect(p1?.store).toBe('watsons');
+    expect(p1?.productId).toBe('112233');
+    expect(p1?.isShortLink).toBe(false);
+    expect(p1?.normalizedUrl).toBe(
+      'https://www.watsons.com.tr/loreal-paris-telescopic-maskara/p/BP_112233'
+    );
+    expect(p1?.derivedTitle).toBe('Loreal Paris Telescopic Maskara');
+
+    const p2 = parseProductUrl('https://www.watsons.com.tr/yuz-temizleme-jeli/p/445566');
+    expect(p2?.store).toBe('watsons');
+    expect(p2?.productId).toBe('445566');
+  });
+
+  it('parses Amazon TR product URLs (/dp/, /gp/product/) and short links (amzn.eu, amzn.to)', () => {
+    const p1 = parseProductUrl(
+      'https://www.amazon.com.tr/Apple-AirPods-Pro-2-Nesil/dp/B0CHWRXH8B/ref=sr_1_1?tag=abc'
+    );
+    expect(p1).not.toBeNull();
+    expect(p1?.store).toBe('amazon');
+    expect(p1?.productId).toBe('B0CHWRXH8B');
+    expect(p1?.isShortLink).toBe(false);
+    expect(p1?.normalizedUrl).not.toContain('tag=');
+    expect(p1?.derivedTitle).toBe('Apple AirPods Pro 2 Nesil');
+
+    const p2 = parseProductUrl('https://www.amazon.com.tr/gp/product/B09V3KXJPB');
+    expect(p2?.store).toBe('amazon');
+    expect(p2?.productId).toBe('B09V3KXJPB');
+
+    const shortEu = parseProductUrl('https://amzn.eu/d/01aBcDeF');
+    expect(shortEu?.store).toBe('amazon');
+    expect(shortEu?.isShortLink).toBe(true);
+
+    const shortTo = parseProductUrl('https://amzn.to/3XyZ123');
+    expect(shortTo?.store).toBe('amazon');
+    expect(shortTo?.isShortLink).toBe(true);
   });
 
   it('returns null for unsupported domains', () => {

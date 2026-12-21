@@ -37,10 +37,13 @@ export default function StoresScreen() {
   const insets = useSafeAreaInsets();
   const { carts } = useCarts();
 
-  const [statuses, setStatuses] = useState<Record<StoreId, ConnectionStatus>>({
-    trendyol: 'unknown',
-    hepsiburada: 'unknown',
-  });
+  const [statuses, setStatuses] = useState<Record<StoreId, ConnectionStatus>>(
+    () =>
+      Object.fromEntries(STORE_LIST.map((s) => [s.id, 'unknown'])) as Record<
+        StoreId,
+        ConnectionStatus
+      >
+  );
   const [fetchingStore, setFetchingStore] = useState<StoreId | null>(null);
   const [loginModal, setLoginModal] = useState<LoginModalState | null>(null);
   const [loginLoading, setLoginLoading] = useState(false);
@@ -69,10 +72,15 @@ export default function StoresScreen() {
       .then((raw) => {
         if (!raw) return;
         const parsed = JSON.parse(raw) as Partial<Record<StoreId, ConnectionStatus>>;
-        setStatuses((prev) => ({
-          trendyol: parsed.trendyol ?? prev.trendyol,
-          hepsiburada: parsed.hepsiburada ?? prev.hepsiburada,
-        }));
+        setStatuses((prev) => {
+          const next = { ...prev };
+          for (const s of STORE_LIST) {
+            if (parsed[s.id]) {
+              next[s.id] = parsed[s.id]!;
+            }
+          }
+          return next;
+        });
       })
       .catch(() => {});
   }, []);
@@ -85,14 +93,12 @@ export default function StoresScreen() {
     });
   };
 
-  const cartCounts = useMemo(() => {
-    let trendyol = 0;
-    let hepsiburada = 0;
+  const cartCounts = useMemo<Record<StoreId, number>>(() => {
+    const counts = Object.fromEntries(STORE_LIST.map((s) => [s.id, 0])) as Record<StoreId, number>;
     for (const c of carts) {
-      if (c.store === 'trendyol') trendyol += 1;
-      else if (c.store === 'hepsiburada') hepsiburada += 1;
+      counts[c.store] = (counts[c.store] ?? 0) + 1;
     }
-    return { trendyol, hepsiburada };
+    return counts;
   }, [carts]);
 
   const stopBgFetch = () => {
@@ -162,14 +168,25 @@ export default function StoresScreen() {
 
     if (msg.type === 'cart_items') {
       stopBgFetch();
-      persistStatus(store, 'connected');
       if (msg.items.length === 0) {
-        Alert.alert(
-          'Sepet Boş',
-          `${getStoreAdapter(store).meta.displayName} hesabınızdaki aktif sepette şu an ürün görünmüyor.`
-        );
+        if (statuses[store] !== 'connected') {
+          Alert.alert(
+            'Sepet Boş veya Oturum Kapalı',
+            `${getStoreAdapter(store).meta.displayName} sepetinde ürün görünmüyor. Hesabınıza giriş yapmadıysanız şimdi giriş yapabilirsiniz.`,
+            [
+              { text: 'Kapat', style: 'cancel' },
+              { text: 'Giriş Yap', onPress: () => openLoginForStore(store, 'login') },
+            ]
+          );
+        } else {
+          Alert.alert(
+            'Sepet Boş',
+            `${getStoreAdapter(store).meta.displayName} hesabınızdaki aktif sepette şu an ürün görünmüyor.`
+          );
+        }
         return;
       }
+      persistStatus(store, 'connected');
       setImportedStore(store);
       setImportedItems(
         msg.items.map((item) => ({
@@ -220,12 +237,12 @@ export default function StoresScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {statuses.trendyol !== 'connected' && statuses.hepsiburada !== 'connected' ? (
+        {STORE_LIST.every((s) => statuses[s.id] !== 'connected') ? (
           <View style={styles.introBanner}>
             <Ionicons name="sparkles-outline" size={18} color={colors.primary} />
             <Text style={styles.introText}>
-              Mağaza hesabına 1 kez giriş yap; alışverişini normal Trendyol/Hepsiburada uygulamasında
-              yapıp sepetini tek tıkla buraya kaydet.
+              Mağaza hesabına 1 kez giriş yap; alışverişini kendi mağaza uygulamasında yapıp
+              sepetini tek tıkla buraya kaydet.
             </Text>
           </View>
         ) : null}
@@ -359,7 +376,7 @@ export default function StoresScreen() {
         <View style={styles.tipCard}>
           <Ionicons name="share-social-outline" size={18} color={colors.textSecondary} />
           <Text style={styles.tipText}>
-            İpucu: Trendyol veya Hepsiburada uygulamasında beğendiğin bir üründe{' '}
+            İpucu: Mağaza uygulamasında beğendiğin bir üründe{' '}
             <Text style={styles.tipBold}>Paylaş → Sepetlerim</Text> diyerek tek dokunuşla istediğin
             sepete ürün ekleyebilirsin.
           </Text>
@@ -405,7 +422,7 @@ export default function StoresScreen() {
         onRequestClose={() => setLoginModal(null)}
       >
         {loginModal && loginModalSource ? (
-          <View style={styles.modalContainer}>
+          <View style={[styles.modalContainer, { paddingBottom: insets.bottom }]}>
             <View style={[styles.modalHeader, { paddingTop: Math.max(insets.top, 8) + 6 }]}>
               <Pressable
                 style={styles.modalCloseBtn}
@@ -416,7 +433,7 @@ export default function StoresScreen() {
               </Pressable>
               <View style={styles.modalTitleWrap}>
                 <StoreIcon store={loginModal.store} size={22} />
-                <Text style={styles.modalTitle}>
+                <Text style={styles.modalTitle} numberOfLines={1}>
                   {loginModal.mode === 'switch'
                     ? `${getStoreAdapter(loginModal.store).meta.displayName} Hesap Değiştir`
                     : loginModal.mode === 'verify'

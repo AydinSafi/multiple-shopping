@@ -53,6 +53,7 @@ export default function TabsLayout() {
         name="settings"
         options={{
           title: 'Ayarlar',
+          headerShown: false,
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="settings-outline" size={size} color={typeof color === 'string' ? color : colors.primary} />
           ),

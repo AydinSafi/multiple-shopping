@@ -90,6 +90,95 @@
         "[id*=\"smartbanner\"]",
         "[id*=\"app-banner\"]"
       ]
+    },
+    "gratis": {
+      "cartApiBaseUrl": "https://api.gratis.retter.io/1oakekr4e/CALL/Cart",
+      "cartRowSelectors": [
+        "[class*=\"cart-item\"]",
+        "[class*=\"basket-item\"]",
+        "[data-testid*=\"cart-item\"]",
+        "app-cart-item"
+      ],
+      "removeButtonSelectors": [
+        "button[aria-label*=\"Sil\" i]",
+        "button[aria-label*=\"Kaldır\" i]",
+        "button[class*=\"delete\" i]",
+        "button[class*=\"remove\" i]",
+        "button[class*=\"trash\" i]",
+        "[data-testid*=\"delete\" i]",
+        "[data-testid*=\"remove\" i]"
+      ],
+      "addToCartSelectors": [
+        "button[data-testid=\"add-to-cart\"]",
+        "button[class*=\"add-to-cart\" i]",
+        "button[class*=\"add-to-basket\" i]",
+        "button.add-to-cart"
+      ],
+      "promoHideSelectors": [
+        "[class*=\"app-banner\"]",
+        "[class*=\"smart-banner\"]",
+        "[class*=\"smartbanner\"]",
+        "[class*=\"download-app\"]",
+        "[class*=\"open-in-app\"]",
+        "[id*=\"app-banner\"]",
+        "[id*=\"smart-banner\"]"
+      ]
+    },
+    "watsons": {
+      "cartApiBaseUrl": "https://api.watsons.com.tr/api/v2/wtctr-spa/users/current/carts",
+      "cartRowSelectors": [
+        "[class*=\"cart-item\"]",
+        "[class*=\"cx-cart-item\"]",
+        "e2-cart-item",
+        "[data-testid*=\"cart-item\"]"
+      ],
+      "removeButtonSelectors": [
+        "button[aria-label*=\"Sil\" i]",
+        "button[aria-label*=\"Kaldır\" i]",
+        "button[class*=\"delete\" i]",
+        "button[class*=\"remove\" i]",
+        "button[class*=\"trash\" i]",
+        "[data-testid*=\"delete\" i]",
+        "[data-testid*=\"remove\" i]"
+      ],
+      "addToCartSelectors": [
+        "button[data-testid=\"add-to-cart\"]",
+        "button[class*=\"add-to-cart\" i]",
+        "button[class*=\"add-to-bag\" i]",
+        "button.add-to-cart"
+      ],
+      "promoHideSelectors": [
+        "[class*=\"app-banner\"]",
+        "[class*=\"smart-banner\"]",
+        "[class*=\"smartbanner\"]",
+        "[class*=\"download-app\"]",
+        "[class*=\"open-in-app\"]",
+        "[id*=\"app-banner\"]",
+        "[id*=\"smart-banner\"]"
+      ]
+    },
+    "amazon": {
+      "cartRowSelectors": [
+        "div[data-asin].sc-list-item[data-itemid]",
+        "div.sc-list-item[data-asin]"
+      ],
+      "removeButtonSelectors": [
+        "input[data-action=\"delete\"]",
+        "[data-action=\"delete\"] input",
+        "button[data-action=\"delete\"]"
+      ],
+      "addToCartSelectors": [
+        "#add-to-cart-button",
+        "input[name=\"submit.add-to-cart\"]",
+        "#add-to-cart-button-ubb"
+      ],
+      "promoHideSelectors": [
+        "#nav-smartbanner",
+        "[class*=\"smart-banner\"]",
+        "[class*=\"smartbanner\"]",
+        "[id*=\"app-banner\"]",
+        "[class*=\"app-banner\"]"
+      ]
     }
   }
 }

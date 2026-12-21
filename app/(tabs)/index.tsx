@@ -4,6 +4,7 @@ import {
   Alert,
   FlatList,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -38,14 +39,12 @@ export default function CartsHomeScreen() {
   const [showAddLink, setShowAddLink] = useState(false);
   const [sharedUrlForModal, setSharedUrlForModal] = useState<string | null>(null);
 
-  const storeCounts = useMemo(() => {
-    let trendyol = 0;
-    let hepsiburada = 0;
+  const storeCounts = useMemo<Record<StoreId, number>>(() => {
+    const counts = Object.fromEntries(STORE_LIST.map((s) => [s.id, 0])) as Record<StoreId, number>;
     for (const c of carts) {
-      if (c.store === 'trendyol') trendyol += 1;
-      else if (c.store === 'hepsiburada') hepsiburada += 1;
+      counts[c.store] = (counts[c.store] ?? 0) + 1;
     }
-    return { trendyol, hepsiburada };
+    return counts;
   }, [carts]);
 
   useEffect(() => {
@@ -80,7 +79,7 @@ export default function CartsHomeScreen() {
     const adapter = getStoreAdapter(item.store);
     const totalQty = getCartTotalQuantity(item.items);
     const { total, pricedItemCount } = getCartEstimatedTotal(item.items);
-    const previewItems = item.items.slice(0, 5);
+    const previewItems = item.items.slice(0, 4);
 
     return (
       <Pressable
@@ -148,9 +147,9 @@ export default function CartsHomeScreen() {
                 ) : null}
               </View>
             ))}
-            {item.items.length > 5 ? (
+            {item.items.length > 4 ? (
               <View style={styles.moreThumbBadge}>
-                <Text style={styles.moreThumbText}>+{item.items.length - 5}</Text>
+                <Text style={styles.moreThumbText}>+{item.items.length - 4}</Text>
               </View>
             ) : null}
           </View>
@@ -207,8 +206,13 @@ export default function CartsHomeScreen() {
         </View>
       </View>
 
-      {/* Compact Icon Filter Strip */}
-      <View style={styles.filterRow}>
+      {/* Compact Horizontal Icon Filter Strip */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.filterScroll}
+        contentContainerStyle={styles.filterRow}
+      >
         <Pressable
           style={[styles.filterChip, filter === 'all' && styles.filterChipActive]}
           onPress={() => setFilter('all')}
@@ -219,7 +223,7 @@ export default function CartsHomeScreen() {
         </Pressable>
         {STORE_LIST.map((storeMeta) => {
           const active = filter === storeMeta.id;
-          const count = storeCounts[storeMeta.id];
+          const count = storeCounts[storeMeta.id] ?? 0;
           return (
             <Pressable
               key={storeMeta.id}
@@ -245,7 +249,7 @@ export default function CartsHomeScreen() {
             </Pressable>
           );
         })}
-      </View>
+      </ScrollView>
 
       {loading ? (
         <View style={styles.center}>
@@ -267,8 +271,8 @@ export default function CartsHomeScreen() {
                 {filter === 'all' ? 'Henüz kayıtlı sepetiniz yok' : 'Bu mağazada sepet yok'}
               </Text>
               <Text style={styles.emptySubtitle}>
-                Trendyol veya Hepsiburada ürün linklerini yapıştırarak ya da tarayıcı sekmesinden
-                mevcut sepetinizi tek tıkla kaydederek başlayın.
+                Desteklenen mağazalardan ürün linki yapıştırarak ya da Mağazalar sekmesinden mevcut
+                sepetinizi tek tıkla kaydederek başlayın.
               </Text>
               <View style={styles.emptyCtas}>
                 <Pressable
@@ -365,6 +369,9 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  filterScroll: {
+    flexGrow: 0,
   },
   filterRow: {
     flexDirection: 'row',

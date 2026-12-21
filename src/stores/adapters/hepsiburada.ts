@@ -54,19 +54,17 @@ export const hepsiburadaAdapter: StoreAdapter = {
       }
       var lowerUrl = url.toLowerCase();
       var onAuthPage = lowerUrl.indexOf('giris.hepsiburada.com') >= 0 || /\\/(giris|login|uyegiris)/.test(lowerUrl);
-      var hasPasswordInput = !!document.querySelector('input[type="password"]');
-      if (onAuthPage || hasPasswordInput) {
+      var pwdInputs = Array.from(document.querySelectorAll('input[type="password"]'));
+      var hasVisiblePasswordInput = pwdInputs.some(function (el) { return __isVisible(el); });
+      if (onAuthPage || hasVisiblePasswordInput) {
         __post({ type: 'auth_status', loggedIn: false, url: url });
         return;
       }
 
       var headerText = __norm((document.querySelector('header, nav') && document.querySelector('header, nav').innerText) || '');
-      var hasLoginPrompt = /giriş yap/.test(headerText) && !/hesabım|çıkış/.test(headerText);
-      var onCart = /\\/sepetim/.test(lowerUrl);
-      var loggedIn = !hasLoginPrompt || onCart;
-      if (/hesabım|siparişlerim|çıkış/.test(headerText)) {
-        loggedIn = true;
-      }
+      var hasAccountSignal = /hesabım|siparişlerim|çıkış/.test(headerText);
+      var hasLoginPrompt = /giriş yap/.test(headerText) && !hasAccountSignal;
+      var loggedIn = hasAccountSignal || !hasLoginPrompt;
       __post({ type: 'auth_status', loggedIn: loggedIn, url: url });
       `
     );
@@ -437,13 +435,23 @@ export const hepsiburadaAdapter: StoreAdapter = {
       var desiredVariant = __norm(${variantTarget});
       if (desiredVariant) {
         var variantEls = Array.from(document.querySelectorAll('[data-test-id*="variant"], button[class*="variant"], label[class*="variant"]'));
+        var exactVariantEl = null;
+        var tokenVariantEl = null;
         for (var v = 0; v < variantEls.length; v++) {
           var vText = __norm(variantEls[v].innerText);
           var isSelected = variantEls[v].getAttribute('aria-checked') === 'true' || /selected|active/.test(variantEls[v].className || '');
-          if (vText && (vText === desiredVariant || desiredVariant.indexOf(vText) >= 0) && !isSelected) {
-            variantEls[v].click();
+          if (!vText) continue;
+          if (vText === desiredVariant) {
+            exactVariantEl = isSelected ? null : variantEls[v];
             break;
           }
+          if (!tokenVariantEl && !isSelected && __isVariantTokenMatch(vText, desiredVariant)) {
+            tokenVariantEl = variantEls[v];
+          }
+        }
+        var targetVariantEl = exactVariantEl || tokenVariantEl;
+        if (targetVariantEl) {
+          targetVariantEl.click();
         }
       }
 

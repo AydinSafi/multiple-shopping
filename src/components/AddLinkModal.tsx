@@ -14,8 +14,10 @@ import {
 } from 'react-native';
 import { Image } from 'expo-image';
 import * as Clipboard from 'expo-clipboard';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useCarts } from '../context/CartsContext';
+import { getStoreAdapter } from '../stores/registry';
 import { fetchProductMetadata, parseProductUrl } from '../stores/urlParser';
 import type { ExtractedCartItem, ParsedProductUrl } from '../stores/types';
 import { colors, radius } from '../theme/colors';
@@ -29,6 +31,7 @@ interface AddLinkModalProps {
 }
 
 export function AddLinkModal({ visible, initialUrl, lockedCartId, onClose }: AddLinkModalProps) {
+  const insets = useSafeAreaInsets();
   const { carts, addItemToCart, createCart } = useCarts();
   const [rawInput, setRawInput] = useState('');
   const [quantity, setQuantity] = useState(1);
@@ -94,15 +97,18 @@ export function AddLinkModal({ visible, initialUrl, lockedCartId, onClose }: Add
     if (text) setRawInput(text);
   };
 
+  const isResolvingShortLink = Boolean(parsed?.isShortLink && loadingMeta);
+
   const handleSave = async () => {
-    if (!parsed || saving) return;
+    if (!parsed || saving || isResolvingShortLink) return;
     setSaving(true);
     try {
+      const storeLabel = getStoreAdapter(parsed.store).meta.displayName;
       const targetCart = lockedCartId ? carts.find((c) => c.id === lockedCartId) : null;
       if (targetCart && targetCart.store !== parsed.store) {
         Alert.alert(
           'Farklı Mağaza',
-          `Bu link ${parsed.store === 'trendyol' ? 'Trendyol' : 'Hepsiburada'} ürünü. Lütfen aynı mağazaya ait bir sepet seçin.`
+          `Bu link ${storeLabel} ürünü. Lütfen aynı mağazaya ait bir sepet seçin.`
         );
         return;
       }
@@ -122,7 +128,7 @@ export function AddLinkModal({ visible, initialUrl, lockedCartId, onClose }: Add
       if (lockedCartId) {
         await addItemToCart(lockedCartId, itemPayload);
       } else if (selectedCartId === '__new__') {
-        const defaultName = `${parsed.store === 'trendyol' ? 'Trendyol' : 'Hepsiburada'} Sepeti`;
+        const defaultName = `${storeLabel} Sepeti`;
         await createCart({
           name: newCartName.trim() || defaultName,
           store: parsed.store,
@@ -142,11 +148,12 @@ export function AddLinkModal({ visible, initialUrl, lockedCartId, onClose }: Add
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.overlay}
       >
         <Pressable style={styles.backdrop} onPress={onClose} />
-        <View style={styles.sheet}>
+        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) + 16 }]}>
+          <View style={styles.dragHandle} />
           <View style={styles.header}>
             <Text style={styles.title}>
               {initialUrl ? 'Paylaşılan Ürünü Kaydet' : 'Link ile Ürün Ekle'}
@@ -167,7 +174,7 @@ export function AddLinkModal({ visible, initialUrl, lockedCartId, onClose }: Add
             <TextInput
               value={rawInput}
               onChangeText={setRawInput}
-              placeholder="https://www.trendyol.com/... veya https://www.hepsiburada.com/..."
+              placeholder="Trendyol, Hepsiburada, Gratis, Watsons veya Amazon TR linki..."
               placeholderTextColor={colors.textMuted}
               style={styles.input}
               multiline
@@ -179,7 +186,8 @@ export function AddLinkModal({ visible, initialUrl, lockedCartId, onClose }: Add
               <View style={styles.warnBox}>
                 <Ionicons name="alert-circle-outline" size={16} color={colors.warning} />
                 <Text style={styles.warnText}>
-                  Trendyol veya Hepsiburada ürün linki algılanamadı. (ty.gl ve hb.biz kısa linkleri desteklenir.)
+                  Desteklenen bir mağaza ürün linki algılanamadı. Trendyol, Hepsiburada, Gratis,
+                  Watsons ve Amazon TR linkleri (ty.gl, hb.biz, amzn.eu dahil) desteklenir.
                 </Text>
               </View>
             ) : null}
@@ -251,7 +259,9 @@ export function AddLinkModal({ visible, initialUrl, lockedCartId, onClose }: Add
                       onPress={() => setSelectedCartId(cart.id)}
                     >
                       <Text style={styles.cartEmoji}>{cart.emoji ?? '🛒'}</Text>
-                      <Text style={styles.cartOptionName}>{cart.name}</Text>
+                      <Text style={styles.cartOptionName} numberOfLines={1}>
+                        {cart.name}
+                      </Text>
                       <Text style={styles.cartCount}>{cart.items.length} ürün</Text>
                       <Ionicons
                         name={selected ? 'radio-button-on' : 'radio-button-off'}
@@ -288,11 +298,20 @@ export function AddLinkModal({ visible, initialUrl, lockedCartId, onClose }: Add
             ) : null}
 
             <Pressable
-              style={[styles.submitBtn, (!parsed || saving) && styles.disabledBtn]}
+              style={[
+                styles.submitBtn,
+                (!parsed || saving || isResolvingShortLink) && styles.disabledBtn,
+              ]}
               onPress={handleSave}
-              disabled={!parsed || saving}
+              disabled={!parsed || saving || isResolvingShortLink}
             >
-              <Text style={styles.submitText}>{saving ? 'Ekleniyor...' : 'Sepete Kaydet'}</Text>
+              <Text style={styles.submitText}>
+                {saving
+                  ? 'Ekleniyor...'
+                  : isResolvingShortLink
+                    ? 'Kısa Link Çözümleniyor...'
+                    : 'Sepete Kaydet'}
+              </Text>
             </Pressable>
           </ScrollView>
         </View>
@@ -318,9 +337,18 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
-    padding: 20,
+    paddingHorizontal: 20,
+    paddingTop: 12,
     paddingBottom: 32,
     maxHeight: '88%',
+  },
+  dragHandle: {
+    alignSelf: 'center',
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.border,
+    marginBottom: 12,
   },
   header: {
     flexDirection: 'row',

@@ -11,8 +11,10 @@ import {
   View,
 } from 'react-native';
 import { Image } from 'expo-image';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useCarts } from '../context/CartsContext';
+import { getStoreAdapter } from '../stores/registry';
 import type { ExtractedCartItem } from '../stores/types';
 import type { StoreId } from '../types/cart';
 import { colors, radius } from '../theme/colors';
@@ -33,6 +35,7 @@ export function ImportCartModal({
   onClose,
   onSaved,
 }: ImportCartModalProps) {
+  const insets = useSafeAreaInsets();
   const { carts, createCart, replaceCartItems, addItemsToCart } = useCarts();
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set());
   const [targetCartId, setTargetCartId] = useState<string>('__new__');
@@ -47,10 +50,20 @@ export function ImportCartModal({
       setSelectedIndices(new Set(items.map((_, i) => i)));
       setTargetCartId('__new__');
       setUpdateMode('replace');
-      const storeLabel = store === 'trendyol' ? 'Trendyol' : 'Hepsiburada';
+      const storeLabel = getStoreAdapter(store).meta.displayName;
       setNewName(`${storeLabel} Sepetim`);
     }
   }, [visible, items, store]);
+
+  const allSelected = items.length > 0 && selectedIndices.size === items.length;
+
+  const handleToggleAll = () => {
+    if (allSelected) {
+      setSelectedIndices(new Set());
+    } else {
+      setSelectedIndices(new Set(items.map((_, i) => i)));
+    }
+  };
 
   const toggleIndex = (idx: number) => {
     setSelectedIndices((prev) => {
@@ -82,8 +95,9 @@ export function ImportCartModal({
       }));
 
       if (targetCartId === '__new__') {
+        const storeLabel = getStoreAdapter(store).meta.displayName;
         const created = await createCart({
-          name: newName.trim() || `${store === 'trendyol' ? 'Trendyol' : 'Hepsiburada'} Sepeti`,
+          name: newName.trim() || `${storeLabel} Sepeti`,
           store,
           items: payloads,
         });
@@ -105,11 +119,12 @@ export function ImportCartModal({
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.overlay}
       >
         <Pressable style={styles.backdrop} onPress={onClose} />
-        <View style={styles.sheet}>
+        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) + 16 }]}>
+          <View style={styles.dragHandle} />
           <View style={styles.header}>
             <View style={styles.titleRow}>
               <Text style={styles.title}>Sepeti Kaydet</Text>
@@ -120,10 +135,19 @@ export function ImportCartModal({
             </Pressable>
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false}>
-            <Text style={styles.subtitle}>
-              {items.length} ürün bulundu. Kaydetmek istediklerinizi seçin:
-            </Text>
+          <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+            <View style={styles.subtitleRow}>
+              <Text style={styles.subtitle}>
+                {items.length} ürün bulundu. Kaydetmek istediklerinizi seçin:
+              </Text>
+              {items.length > 1 ? (
+                <Pressable onPress={handleToggleAll} hitSlop={8}>
+                  <Text style={styles.toggleAllText}>
+                    {allSelected ? 'Tümünü Kaldır' : 'Tümünü Seç'}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
 
             {items.map((item, idx) => {
               const checked = selectedIndices.has(idx);
@@ -195,7 +219,10 @@ export function ImportCartModal({
                 onPress={() => setTargetCartId(cart.id)}
               >
                 <Text style={{ fontSize: 16 }}>{cart.emoji ?? '🛒'}</Text>
-                <Text style={styles.targetText}>{cart.name} ({cart.items.length} ürün)</Text>
+                <Text style={styles.targetText} numberOfLines={1}>
+                  {cart.name}
+                </Text>
+                <Text style={styles.targetCount}>{cart.items.length} ürün</Text>
               </Pressable>
             ))}
 
@@ -266,9 +293,18 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
-    padding: 20,
+    paddingHorizontal: 20,
+    paddingTop: 12,
     paddingBottom: 32,
     maxHeight: '86%',
+  },
+  dragHandle: {
+    alignSelf: 'center',
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.border,
+    marginBottom: 12,
   },
   header: {
     flexDirection: 'row',
@@ -286,10 +322,22 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.text,
   },
+  subtitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginBottom: 12,
+  },
   subtitle: {
+    flex: 1,
     fontSize: 13,
     color: colors.textSecondary,
-    marginBottom: 12,
+  },
+  toggleAllText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.primary,
   },
   itemRow: {
     flexDirection: 'row',
@@ -370,9 +418,14 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
   },
   targetText: {
+    flex: 1,
     fontSize: 14,
     fontWeight: '600',
     color: colors.text,
+  },
+  targetCount: {
+    fontSize: 12,
+    color: colors.textMuted,
   },
   input: {
     backgroundColor: colors.background,

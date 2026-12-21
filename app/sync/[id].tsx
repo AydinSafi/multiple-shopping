@@ -104,6 +104,9 @@ export default function SyncCartScreen() {
   }, []);
 
   const webViewRef = useRef<WebView<object>>(null);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const loadEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const currentUrlRef = useRef<string>('');
   const startedRef = useRef(false);
   const syncedMarkedRef = useRef(false);
@@ -113,6 +116,23 @@ export default function SyncCartScreen() {
   const fastAddInFlightSeqRef = useRef<number>(-1);
   const domAddStartedSeqRef = useRef<number>(-1);
   const usedFastAddRef = useRef<boolean>(false);
+
+  const clearLoadEndTimer = useCallback(() => {
+    if (loadEndTimerRef.current) {
+      clearTimeout(loadEndTimerRef.current);
+      loadEndTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearLoadEndTimer();
+    };
+  }, [clearLoadEndTimer]);
+
+  useEffect(() => {
+    clearLoadEndTimer();
+  }, [state.phase, state.actionSeq, clearLoadEndTimer]);
 
   const adapter = cart ? getStoreAdapter(cart.store) : null;
   const initialSource = useMemo(
@@ -188,12 +208,18 @@ export default function SyncCartScreen() {
 
       if (sameProductLoaded) {
         lastExecutedSeqRef.current = state.actionSeq;
+        domAddStartedSeqRef.current = state.actionSeq;
         const timer = setTimeout(() => {
           webViewRef.current?.injectJavaScript(adapter.buildAddToCartScript(currentItem));
         }, 650);
         return () => clearTimeout(timer);
       }
       navigateWebView(currentItem.productUrl);
+    } else if (state.phase === 'awaiting_user_login') {
+      lastNavigatedSeqRef.current = state.actionSeq;
+      if (!adapter.isLoginOrAuthUrl(currentUrlRef.current)) {
+        navigateWebView(adapter.meta.loginUrl);
+      }
     } else if (state.phase === 'verifying_cart') {
       lastNavigatedSeqRef.current = state.actionSeq;
       if (adapter.isCartPageUrl(currentUrl) && !usedFastAddRef.current) {
@@ -243,16 +269,17 @@ export default function SyncCartScreen() {
 
   const runCurrentPhaseScript = (url: string) => {
     if (!adapter) return;
+    const latest = stateRef.current;
     if (
-      state.phase === 'awaiting_user_login' ||
-      state.phase === 'awaiting_user_action' ||
-      state.phase === 'completed' ||
-      state.phase === 'error'
+      latest.phase === 'awaiting_user_login' ||
+      latest.phase === 'awaiting_user_action' ||
+      latest.phase === 'completed' ||
+      latest.phase === 'error'
     ) {
       return;
     }
 
-    if (state.phase === 'checking_auth') {
+    if (latest.phase === 'checking_auth') {
       webViewRef.current?.injectJavaScript(adapter.buildCheckAuthScript());
       return;
     }
@@ -265,16 +292,16 @@ export default function SyncCartScreen() {
         loggedIn: false,
         message: 'Mağaza giriş ekranına yönlendirdi. Lütfen giriş yapıp "Devam Et"e basın.',
       });
-    } else if (state.phase === 'clearing_cart' && adapter.isCartPageUrl(url)) {
+    } else if (latest.phase === 'clearing_cart' && adapter.isCartPageUrl(url)) {
       webViewRef.current?.injectJavaScript(adapter.buildClearCartStepScript());
-    } else if (state.phase === 'adding_items' && !adapter.isCartPageUrl(url)) {
-      const currentItem = state.items[state.currentItemIndex];
+    } else if (latest.phase === 'adding_items' && !adapter.isCartPageUrl(url)) {
+      const currentItem = latest.items[latest.currentItemIndex];
       if (!currentItem) return;
       // Never inject a second DOM add_to_cart script for the same actionSeq
-      if (domAddStartedSeqRef.current === state.actionSeq) return;
-      domAddStartedSeqRef.current = state.actionSeq;
+      if (domAddStartedSeqRef.current === latest.actionSeq) return;
+      domAddStartedSeqRef.current = latest.actionSeq;
       webViewRef.current?.injectJavaScript(adapter.buildAddToCartScript(currentItem));
-    } else if (state.phase === 'verifying_cart' && adapter.isCartPageUrl(url)) {
+    } else if (latest.phase === 'verifying_cart' && adapter.isCartPageUrl(url)) {
       dispatch({ type: 'VERIFICATION_LOADED' });
     }
   };
@@ -330,35 +357,46 @@ export default function SyncCartScreen() {
     setCurrentUrl(loadedUrl);
     appendLog(`LOAD_END ${loadedUrl}`);
     if (!adapter) return;
+    const latest = stateRef.current;
     if (
-      state.phase === 'awaiting_user_login' ||
-      state.phase === 'awaiting_user_action' ||
-      state.phase === 'completed' ||
-      state.phase === 'error'
+      latest.phase === 'awaiting_user_login' ||
+      latest.phase === 'awaiting_user_action' ||
+      latest.phase === 'completed' ||
+      latest.phase === 'error'
     ) {
       return;
     }
 
-    if (lastExecutedSeqRef.current === state.actionSeq) return;
+    if (lastExecutedSeqRef.current === latest.actionSeq) return;
     if (!loadedUrl || !/^https?:\/\//i.test(loadedUrl)) return;
 
-    if (state.phase === 'checking_auth') {
-      lastExecutedSeqRef.current = state.actionSeq;
-      setTimeout(() => runCurrentPhaseScript(loadedUrl), 650);
+    const scheduleRun = (delayMs: number) => {
+      clearLoadEndTimer();
+      const scheduledSeq = latest.actionSeq;
+      loadEndTimerRef.current = setTimeout(() => {
+        loadEndTimerRef.current = null;
+        if (stateRef.current.actionSeq !== scheduledSeq) return;
+        runCurrentPhaseScript(loadedUrl);
+      }, delayMs);
+    };
+
+    if (latest.phase === 'checking_auth') {
+      lastExecutedSeqRef.current = latest.actionSeq;
+      scheduleRun(650);
     } else if (adapter.isLoginOrAuthUrl(loadedUrl)) {
-      lastExecutedSeqRef.current = state.actionSeq;
+      lastExecutedSeqRef.current = latest.actionSeq;
       runCurrentPhaseScript(loadedUrl);
-    } else if (state.phase === 'clearing_cart' && adapter.isCartPageUrl(loadedUrl)) {
-      lastExecutedSeqRef.current = state.actionSeq;
-      setTimeout(() => runCurrentPhaseScript(loadedUrl), 850);
-    } else if (state.phase === 'adding_items' && !adapter.isCartPageUrl(loadedUrl)) {
-      const currentItem = state.items[state.currentItemIndex];
+    } else if (latest.phase === 'clearing_cart' && adapter.isCartPageUrl(loadedUrl)) {
+      lastExecutedSeqRef.current = latest.actionSeq;
+      scheduleRun(850);
+    } else if (latest.phase === 'adding_items' && !adapter.isCartPageUrl(loadedUrl)) {
+      const currentItem = latest.items[latest.currentItemIndex];
       if (!currentItem) return;
-      lastExecutedSeqRef.current = state.actionSeq;
-      setTimeout(() => runCurrentPhaseScript(loadedUrl), 950);
-    } else if (state.phase === 'verifying_cart' && adapter.isCartPageUrl(loadedUrl)) {
-      lastExecutedSeqRef.current = state.actionSeq;
-      setTimeout(() => runCurrentPhaseScript(loadedUrl), 600);
+      lastExecutedSeqRef.current = latest.actionSeq;
+      scheduleRun(950);
+    } else if (latest.phase === 'verifying_cart' && adapter.isCartPageUrl(loadedUrl)) {
+      lastExecutedSeqRef.current = latest.actionSeq;
+      scheduleRun(600);
     }
   };
 
@@ -603,8 +641,15 @@ export default function SyncCartScreen() {
           <Pressable
             style={[styles.pauseBtn, styles.pauseBtnGhost]}
             onPress={() => {
+              clearLoadEndTimer();
               lastExecutedSeqRef.current = -1;
               lastNavigatedSeqRef.current = -1;
+              domFallbackSeqRef.current = -1;
+              fastAddInFlightSeqRef.current = -1;
+              domAddStartedSeqRef.current = -1;
+              usedFastAddRef.current = false;
+              syncedMarkedRef.current = false;
+              navigateWebView(adapter.meta.cartUrl);
               dispatch({ type: 'START_SYNC', items: cart.items, mode: settings.syncMode });
             }}
           >
@@ -699,7 +744,7 @@ export default function SyncCartScreen() {
           </View>
 
           {showLogs ? (
-            <ScrollView style={styles.logBox}>
+            <ScrollView style={styles.logBox} nestedScrollEnabled>
               <Text style={styles.logText} selectable>
                 {syncLogs.length > 0 ? syncLogs.join('\n') : 'Henüz log kaydı yok.'}
               </Text>
@@ -802,15 +847,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.primary,
   },
-  detailsContainer: {
-    borderTopWidth: 1,
-    borderTopColor: colors.surfaceMuted,
-    paddingTop: 6,
-    gap: 8,
-  },
-  detailsList: {
-    maxHeight: 110,
-  },
   logBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -858,19 +894,6 @@ const styles = StyleSheet.create({
     lineHeight: 14,
     color: '#E2E8F0',
     fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
-  },
-  detailRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingVertical: 3,
-  },
-  detailTextWrap: {
-    flex: 1,
-  },
-  detailTitle: {
-    fontSize: 12,
-    color: colors.textSecondary,
   },
   detailSubError: {
     fontSize: 10,

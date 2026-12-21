@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -10,10 +10,12 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { CART_EMOJI_OPTIONS, type StoreId } from '../types/cart';
-import { STORE_LIST } from '../stores/registry';
+import { getStoreAdapter, STORE_LIST } from '../stores/registry';
 import { colors, radius } from '../theme/colors';
+import { StoreIcon } from './StoreIcon';
 
 interface CreateCartModalProps {
   visible: boolean;
@@ -28,10 +30,17 @@ export function CreateCartModal({
   onClose,
   onSubmit,
 }: CreateCartModalProps) {
+  const insets = useSafeAreaInsets();
   const [name, setName] = useState('');
   const [store, setStore] = useState<StoreId>(initialStore);
   const [emoji, setEmoji] = useState<string>(CART_EMOJI_OPTIONS[0]);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (visible) {
+      setStore(initialStore);
+    }
+  }, [visible, initialStore]);
 
   const handleClose = () => {
     setName('');
@@ -44,8 +53,9 @@ export function CreateCartModal({
     if (submitting) return;
     setSubmitting(true);
     try {
+      const storeLabel = getStoreAdapter(store).meta.displayName;
       await onSubmit({
-        name: name.trim() || `${store === 'trendyol' ? 'Trendyol' : 'Hepsiburada'} Sepeti`,
+        name: name.trim() || `${storeLabel} Sepeti`,
         store,
         emoji,
       });
@@ -58,11 +68,12 @@ export function CreateCartModal({
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={handleClose}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.overlay}
       >
         <Pressable style={styles.backdrop} onPress={handleClose} />
-        <View style={styles.sheet}>
+        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) + 16 }]}>
+          <View style={styles.dragHandle} />
           <View style={styles.header}>
             <Text style={styles.title}>Yeni Sepet Oluştur</Text>
             <Pressable onPress={handleClose} hitSlop={10}>
@@ -98,7 +109,7 @@ export function CreateCartModal({
                   ]}
                   onPress={() => setStore(item.id)}
                 >
-                  <View style={[styles.storeDot, { backgroundColor: item.brandColor }]} />
+                  <StoreIcon store={item.id} size={20} />
                   <Text
                     style={[
                       styles.storeOptionText,
@@ -158,8 +169,17 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
-    padding: 20,
+    paddingHorizontal: 20,
+    paddingTop: 12,
     paddingBottom: 32,
+  },
+  dragHandle: {
+    alignSelf: 'center',
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.border,
+    marginBottom: 12,
   },
   header: {
     flexDirection: 'row',
@@ -191,27 +211,23 @@ const styles = StyleSheet.create({
   },
   storeRow: {
     flexDirection: 'row',
-    gap: 10,
+    flexWrap: 'wrap',
+    gap: 8,
   },
   storeOption: {
-    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: 7,
     borderWidth: 1.5,
     borderColor: colors.border,
     borderRadius: radius.md,
-    paddingVertical: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     backgroundColor: colors.surface,
   },
-  storeDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-  },
   storeOptionText: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '600',
     color: colors.text,
   },

@@ -1,4 +1,4 @@
-export type StoreId = 'trendyol' | 'hepsiburada';
+export type StoreId = 'trendyol' | 'hepsiburada' | 'gratis' | 'watsons' | 'amazon';
 
 export type SyncReplaceMode = 'replace' | 'merge';
 

@@ -98,6 +98,23 @@ export const INJECTED_COMMON_JS = `
     var style = window.getComputedStyle(el);
     return style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0';
   }
+
+  function __splitVariantTokens(desired) {
+    if (!desired) return [];
+    return desired
+      .split(/[\\/,|]/)
+      .map(function (t) { return t.trim(); })
+      .filter(Boolean);
+  }
+
+  function __isVariantTokenMatch(candidate, desired) {
+    if (!candidate || !desired) return false;
+    var tokens = __splitVariantTokens(desired);
+    for (var i = 0; i < tokens.length; i++) {
+      if (tokens[i] === candidate) return true;
+    }
+    return false;
+  }
 `;
 
 export function wrapInjectedScript(actionName: string, body: string): string {
