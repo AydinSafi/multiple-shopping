@@ -26,6 +26,10 @@ export interface CartItem {
   imageUrl?: string | null;
   priceText?: string | null;
   priceValue?: number | null;
+  savedPriceValue?: number | null;
+  savedPriceText?: string | null;
+  inStock?: boolean | null;
+  priceCheckedAt?: string | null;
   quantity: number;
   addedAt: string;
 }
@@ -43,6 +47,7 @@ export interface SavedCart {
   createdAt: string;
   updatedAt: string;
   lastSyncedAt?: string;
+  lastPriceCheckedAt?: string | null;
 }
 
 export interface AppSettings {

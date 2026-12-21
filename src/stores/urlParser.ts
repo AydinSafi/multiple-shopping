@@ -353,13 +353,14 @@ function extractJsonLdProduct(html: string): {
 
 export async function fetchProductMetadata(
   parsed: ParsedProductUrl,
-  timeoutMs = 6000
+  timeoutMs = 6000,
+  fetchImpl: typeof fetch = fetch
 ): Promise<Partial<ExtractedCartItem>> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const response = await fetch(parsed.originalUrl, {
+    const response = await fetchImpl(parsed.originalUrl, {
       method: 'GET',
       redirect: 'follow',
       signal: controller.signal,

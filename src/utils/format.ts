@@ -14,6 +14,73 @@ export function formatCurrencyTRY(amount: number): string {
   }
 }
 
+export function formatCompactTRY(amount: number): string {
+  const isWhole = Math.abs(amount - Math.round(amount)) < 0.005;
+  try {
+    const formatted = new Intl.NumberFormat('tr-TR', {
+      minimumFractionDigits: isWhole ? 0 : 2,
+      maximumFractionDigits: isWhole ? 0 : 2,
+    }).format(isWhole ? Math.round(amount) : amount);
+    return `${formatted} TL`;
+  } catch {
+    const fixed = isWhole ? String(Math.round(amount)) : amount.toFixed(2).replace('.', ',');
+    return `${fixed} TL`;
+  }
+}
+
+export interface CartSavedPriceComparison {
+  currentTotal: number;
+  savedTotal: number;
+  diff: number;
+  outOfStockCount: number;
+  hasBaseline: boolean;
+}
+
+export function getCartSavedPriceComparison(items: CartItem[]): CartSavedPriceComparison {
+  let currentTotal = 0;
+  let savedTotal = 0;
+  let outOfStockCount = 0;
+  let hasBaseline = false;
+
+  for (const item of items) {
+    if (item.inStock === false) {
+      outOfStockCount += 1;
+    }
+
+    const qty = Math.max(1, item.quantity);
+    const current =
+      typeof item.priceValue === 'number' && Number.isFinite(item.priceValue) && item.priceValue > 0
+        ? item.priceValue
+        : null;
+    const saved =
+      typeof item.savedPriceValue === 'number' &&
+      Number.isFinite(item.savedPriceValue) &&
+      item.savedPriceValue > 0
+        ? item.savedPriceValue
+        : null;
+
+    if (current !== null) {
+      currentTotal += current * qty;
+      if (saved !== null) {
+        savedTotal += saved * qty;
+        hasBaseline = true;
+      } else {
+        savedTotal += current * qty;
+      }
+    }
+  }
+
+  const diff = hasBaseline ? currentTotal - savedTotal : 0;
+
+  return {
+    currentTotal,
+    savedTotal,
+    diff,
+    outOfStockCount,
+    hasBaseline,
+  };
+}
+
 export function getCartTotalQuantity(items: CartItem[]): number {
   return items.reduce((sum, item) => sum + Math.max(1, item.quantity), 0);
 }

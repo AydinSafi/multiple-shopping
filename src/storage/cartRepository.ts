@@ -50,6 +50,13 @@ function sortCarts(carts: SavedCart[]): SavedCart[] {
   });
 }
 
+export interface ItemPriceUpdate {
+  priceValue?: number | null;
+  priceText?: string | null;
+  inStock?: boolean | null;
+  checkedAt: string;
+}
+
 function mergeItems(existing: CartItem[], incoming: NewCartItemInput[], now: string): CartItem[] {
   const result = existing.map((item) => ({ ...item }));
   for (const input of incoming) {
@@ -62,6 +69,18 @@ function mergeItems(existing: CartItem[], incoming: NewCartItemInput[], now: str
         quantity: current.quantity + qty,
         priceText: input.priceText ?? current.priceText,
         priceValue: input.priceValue ?? current.priceValue,
+        savedPriceValue:
+          current.savedPriceValue ??
+          current.priceValue ??
+          input.savedPriceValue ??
+          input.priceValue ??
+          null,
+        savedPriceText:
+          current.savedPriceText ??
+          current.priceText ??
+          input.savedPriceText ??
+          input.priceText ??
+          null,
         imageUrl: input.imageUrl ?? current.imageUrl,
         merchantId: input.merchantId ?? current.merchantId,
         listingId: input.listingId ?? current.listingId,
@@ -71,6 +90,8 @@ function mergeItems(existing: CartItem[], incoming: NewCartItemInput[], now: str
     } else {
       result.push({
         ...input,
+        savedPriceValue: input.savedPriceValue ?? input.priceValue ?? null,
+        savedPriceText: input.savedPriceText ?? input.priceText ?? null,
         id: createId('item'),
         quantity: qty,
         addedAt: now,
@@ -311,6 +332,62 @@ export class CartRepository {
     });
   }
 
+  async applyCartPriceUpdates(
+    cartId: string,
+    updates: Record<string, ItemPriceUpdate>,
+    checkedAt: string
+  ): Promise<SavedCart | null> {
+    return this.enqueueWrite(async () => {
+      const carts = await this.readCarts();
+      const idx = carts.findIndex((cart) => cart.id === cartId);
+      if (idx < 0) return null;
+
+      const nextItems = carts[idx].items.map((item) => {
+        const upd = updates[item.id];
+        if (!upd) return item;
+
+        const hasExistingPrice =
+          typeof item.priceValue === 'number' &&
+          Number.isFinite(item.priceValue) &&
+          item.priceValue > 0;
+        const nextSavedPriceValue =
+          item.savedPriceValue == null && hasExistingPrice
+            ? item.priceValue
+            : item.savedPriceValue;
+        const nextSavedPriceText =
+          item.savedPriceValue == null && hasExistingPrice
+            ? (item.savedPriceText ?? item.priceText ?? null)
+            : item.savedPriceText;
+
+        const hasNewPrice =
+          typeof upd.priceValue === 'number' &&
+          Number.isFinite(upd.priceValue) &&
+          upd.priceValue > 0;
+        const hasNewPriceText =
+          typeof upd.priceText === 'string' && upd.priceText.trim().length > 0;
+
+        return {
+          ...item,
+          savedPriceValue: nextSavedPriceValue,
+          savedPriceText: nextSavedPriceText,
+          priceValue: hasNewPrice ? upd.priceValue : item.priceValue,
+          priceText: hasNewPriceText ? upd.priceText : item.priceText,
+          inStock: typeof upd.inStock === 'boolean' ? upd.inStock : item.inStock,
+          priceCheckedAt: upd.checkedAt,
+        };
+      });
+
+      const updated: SavedCart = {
+        ...carts[idx],
+        items: nextItems,
+        lastPriceCheckedAt: checkedAt,
+      };
+      carts[idx] = updated;
+      await this.writeCarts(carts);
+      return updated;
+    });
+  }
+
   async getSettings(): Promise<AppSettings> {
     const raw = await this.storage.getItem(SETTINGS_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_APP_SETTINGS };
@@ -401,6 +478,13 @@ export class CartRepository {
             imageUrl: typeof item.imageUrl === 'string' ? item.imageUrl : null,
             priceText: typeof item.priceText === 'string' ? item.priceText : null,
             priceValue: typeof item.priceValue === 'number' ? item.priceValue : null,
+            savedPriceValue:
+              typeof item.savedPriceValue === 'number' ? item.savedPriceValue : null,
+            savedPriceText:
+              typeof item.savedPriceText === 'string' ? item.savedPriceText : null,
+            inStock: typeof item.inStock === 'boolean' ? item.inStock : null,
+            priceCheckedAt:
+              typeof item.priceCheckedAt === 'string' ? item.priceCheckedAt : null,
             quantity: typeof item.quantity === 'number' && item.quantity > 0 ? item.quantity : 1,
           }));
 
@@ -419,6 +503,8 @@ export class CartRepository {
           createdAt: typeof entry.createdAt === 'string' ? entry.createdAt : now,
           updatedAt: typeof entry.updatedAt === 'string' ? entry.updatedAt : now,
           lastSyncedAt: typeof entry.lastSyncedAt === 'string' ? entry.lastSyncedAt : undefined,
+          lastPriceCheckedAt:
+            typeof entry.lastPriceCheckedAt === 'string' ? entry.lastPriceCheckedAt : undefined,
         });
       }
 

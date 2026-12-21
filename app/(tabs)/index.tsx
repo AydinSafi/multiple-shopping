@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -18,13 +18,16 @@ import { CreateCartModal } from '@/components/CreateCartModal';
 import { StoreBadge } from '@/components/StoreBadge';
 import { StoreIcon } from '@/components/StoreIcon';
 import { useCarts } from '@/context/CartsContext';
+import { isCartPriceStale } from '@/stores/priceChecker';
 import { getStoreAdapter, useStoreList } from '@/stores/registry';
 import type { SavedCart, StoreId } from '@/types/cart';
 import { colors, radius } from '@/theme/colors';
 import {
+  formatCompactTRY,
   formatCurrencyTRY,
   formatRelativeDate,
   getCartEstimatedTotal,
+  getCartSavedPriceComparison,
   getCartTotalQuantity,
 } from '@/utils/format';
 
@@ -33,12 +36,32 @@ type FilterValue = 'all' | StoreId;
 export default function CartsHomeScreen() {
   const insets = useSafeAreaInsets();
   const storeList = useStoreList();
-  const { carts, loading, createCart, togglePinCart, pendingSharedUrl, setPendingSharedUrl } =
-    useCarts();
+  const {
+    carts,
+    loading,
+    createCart,
+    togglePinCart,
+    refreshCartPrices,
+    pendingSharedUrl,
+    setPendingSharedUrl,
+  } = useCarts();
   const [filter, setFilter] = useState<FilterValue>('all');
   const [showCreate, setShowCreate] = useState(false);
   const [showAddLink, setShowAddLink] = useState(false);
   const [sharedUrlForModal, setSharedUrlForModal] = useState<string | null>(null);
+  const didAutoRefreshPinnedRef = useRef(false);
+
+  useEffect(() => {
+    if (loading || didAutoRefreshPinnedRef.current) return;
+    didAutoRefreshPinnedRef.current = true;
+    const stalePinned = carts.filter((c) => c.isPinned && isCartPriceStale(c));
+    if (stalePinned.length === 0) return;
+    void (async () => {
+      for (const cart of stalePinned) {
+        await refreshCartPrices(cart.id);
+      }
+    })();
+  }, [loading, carts, refreshCartPrices]);
 
   const storeCounts = useMemo<Record<string, number>>(() => {
     const counts: Record<string, number> = Object.fromEntries(storeList.map((s) => [s.id, 0]));
@@ -80,6 +103,8 @@ export default function CartsHomeScreen() {
     const adapter = getStoreAdapter(item.store);
     const totalQty = getCartTotalQuantity(item.items);
     const { total, pricedItemCount } = getCartEstimatedTotal(item.items);
+    const comparison = getCartSavedPriceComparison(item.items);
+    const showDiff = comparison.hasBaseline && Math.abs(comparison.diff) >= 1;
     const previewItems = item.items.slice(0, 4);
 
     return (
@@ -159,14 +184,50 @@ export default function CartsHomeScreen() {
         )}
 
         <View style={styles.cardFooter}>
-          <View>
+          <View style={styles.totalBlock}>
             {pricedItemCount > 0 ? (
               <>
                 <Text style={styles.totalLabel}>Tahmini Tutar</Text>
-                <Text style={styles.totalValue}>{formatCurrencyTRY(total)}</Text>
+                <View style={styles.totalRow}>
+                  <Text style={styles.totalValue}>{formatCurrencyTRY(total)}</Text>
+                  {showDiff ? (
+                    <View
+                      style={[
+                        styles.diffPill,
+                        comparison.diff < 0 ? styles.diffPillDown : styles.diffPillUp,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.diffPillText,
+                          comparison.diff < 0 ? styles.diffPillTextDown : styles.diffPillTextUp,
+                        ]}
+                      >
+                        {comparison.diff < 0 ? '↓' : '↑'}{' '}
+                        {formatCompactTRY(Math.abs(comparison.diff))}
+                      </Text>
+                    </View>
+                  ) : null}
+                  {comparison.outOfStockCount > 0 ? (
+                    <View style={styles.outOfStockBadge}>
+                      <Text style={styles.outOfStockBadgeText}>
+                        {comparison.outOfStockCount} tükendi
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
               </>
             ) : (
-              <Text style={styles.totalLabel}>Fiyat aktarımda güncellenir</Text>
+              <View style={styles.totalRow}>
+                <Text style={styles.totalLabel}>Fiyat aktarımda güncellenir</Text>
+                {comparison.outOfStockCount > 0 ? (
+                  <View style={styles.outOfStockBadge}>
+                    <Text style={styles.outOfStockBadgeText}>
+                      {comparison.outOfStockCount} tükendi
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
             )}
           </View>
           <Pressable
@@ -559,6 +620,16 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
   },
+  totalBlock: {
+    flex: 1,
+    paddingRight: 8,
+  },
+  totalRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
   totalLabel: {
     fontSize: 11,
     color: colors.textMuted,
@@ -567,6 +638,38 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '800',
     color: colors.text,
+  },
+  diffPill: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+  },
+  diffPillDown: {
+    backgroundColor: colors.successSoft,
+  },
+  diffPillUp: {
+    backgroundColor: colors.warningSoft,
+  },
+  diffPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  diffPillTextDown: {
+    color: colors.success,
+  },
+  diffPillTextUp: {
+    color: colors.warning,
+  },
+  outOfStockBadge: {
+    backgroundColor: colors.dangerSoft,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+  },
+  outOfStockBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.danger,
   },
   goBtn: {
     flexDirection: 'row',

@@ -1,9 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   FlatList,
   Modal,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -18,22 +20,45 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AddLinkModal } from '@/components/AddLinkModal';
 import { StoreBadge } from '@/components/StoreBadge';
 import { useCarts } from '@/context/CartsContext';
+import { isCartPriceStale } from '@/stores/priceChecker';
 import { getStoreAdapter, openNativeStoreCart } from '@/stores/registry';
 import { CART_EMOJI_OPTIONS, type CartExportPayload, type CartItem } from '@/types/cart';
 import { colors, radius } from '@/theme/colors';
 import {
+  formatCompactTRY,
   formatCurrencyTRY,
+  formatRelativeDate,
   getCartEstimatedTotal,
+  getCartSavedPriceComparison,
   getCartTotalQuantity,
 } from '@/utils/format';
 
 export default function CartDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
-  const { carts, renameCart, duplicateCart, deleteCart, updateItemQuantity, removeItem } =
-    useCarts();
+  const {
+    carts,
+    renameCart,
+    duplicateCart,
+    deleteCart,
+    updateItemQuantity,
+    removeItem,
+    refreshCartPrices,
+    refreshingCartIds,
+  } = useCarts();
 
   const cart = useMemo(() => carts.find((c) => c.id === id) ?? null, [carts, id]);
+  const isRefreshingPrices = cart ? Boolean(refreshingCartIds[cart.id]) : false;
+  const autoCheckedCartIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!cart) return;
+    if (autoCheckedCartIdRef.current === cart.id) return;
+    autoCheckedCartIdRef.current = cart.id;
+    if (isCartPriceStale(cart)) {
+      void refreshCartPrices(cart.id);
+    }
+  }, [cart, refreshCartPrices]);
 
   const [showAddLink, setShowAddLink] = useState(false);
   const [showRename, setShowRename] = useState(false);
@@ -54,6 +79,8 @@ export default function CartDetailScreen() {
   const adapter = getStoreAdapter(cart.store);
   const totalQty = getCartTotalQuantity(cart.items);
   const { total, pricedItemCount } = getCartEstimatedTotal(cart.items);
+  const comparison = getCartSavedPriceComparison(cart.items);
+  const showFooterDiff = comparison.hasBaseline && Math.abs(comparison.diff) >= 1;
 
   const handleRenameOpen = () => {
     setRenameText(cart.name);
@@ -130,71 +157,108 @@ export default function CartDetailScreen() {
     router.push(`/sync/${cart.id}`);
   };
 
-  const renderItem = ({ item }: { item: CartItem }) => (
-    <View style={styles.itemCard}>
-      {item.imageUrl ? (
-        <Image
-          source={{ uri: item.imageUrl }}
-          style={styles.itemImage}
-          cachePolicy="memory-disk"
-          contentFit="cover"
-          transition={150}
-        />
-      ) : (
-        <View style={[styles.itemImage, styles.itemImagePlaceholder]}>
-          <Ionicons name="bag-outline" size={22} color={colors.textMuted} />
-        </View>
-      )}
-      <View style={styles.itemBody}>
-        <Text style={styles.itemTitle} numberOfLines={2}>
-          {item.title}
-        </Text>
-        <View style={styles.itemMetaRow}>
-          {item.variantLabel ? (
-            <Text style={styles.variantPill}>{item.variantLabel}</Text>
-          ) : null}
-          {item.priceValue ? (
-            <Text style={styles.itemPrice}>{formatCurrencyTRY(item.priceValue)}</Text>
-          ) : item.priceText ? (
-            <Text style={styles.itemPrice}>{item.priceText}</Text>
-          ) : (
-            <Text style={styles.itemPriceMuted}>Fiyat aktarımda alınır</Text>
-          )}
-        </View>
+  const renderItem = ({ item }: { item: CartItem }) => {
+    const hasSavedDelta =
+      typeof item.savedPriceValue === 'number' &&
+      typeof item.priceValue === 'number' &&
+      item.savedPriceValue > 0 &&
+      item.priceValue > 0 &&
+      Math.abs(item.priceValue - item.savedPriceValue) >= 1;
+    const itemDiff = hasSavedDelta ? item.priceValue! - item.savedPriceValue! : 0;
 
-        <View style={styles.itemControls}>
-          <View style={styles.stepper}>
+    return (
+      <View style={styles.itemCard}>
+        {item.imageUrl ? (
+          <Image
+            source={{ uri: item.imageUrl }}
+            style={styles.itemImage}
+            cachePolicy="memory-disk"
+            contentFit="cover"
+            transition={150}
+          />
+        ) : (
+          <View style={[styles.itemImage, styles.itemImagePlaceholder]}>
+            <Ionicons name="bag-outline" size={22} color={colors.textMuted} />
+          </View>
+        )}
+        <View style={styles.itemBody}>
+          <Text style={styles.itemTitle} numberOfLines={2}>
+            {item.title}
+          </Text>
+          <View style={styles.itemMetaRow}>
+            {item.variantLabel ? (
+              <Text style={styles.variantPill}>{item.variantLabel}</Text>
+            ) : null}
+            {item.inStock === false ? (
+              <View style={styles.outOfStockPill}>
+                <Text style={styles.outOfStockText}>Tükendi</Text>
+              </View>
+            ) : null}
+            {item.priceValue ? (
+              <Text style={styles.itemPrice}>{formatCurrencyTRY(item.priceValue)}</Text>
+            ) : item.priceText ? (
+              <Text style={styles.itemPrice}>{item.priceText}</Text>
+            ) : (
+              <Text style={styles.itemPriceMuted}>Fiyat aktarımda alınır</Text>
+            )}
+          </View>
+          {hasSavedDelta ? (
+            <View style={styles.priceDeltaRow}>
+              <Text style={styles.savedPriceStrike}>
+                Kaydederken: {formatCompactTRY(item.savedPriceValue!)}
+              </Text>
+              <View
+                style={[
+                  styles.deltaPill,
+                  itemDiff < 0 ? styles.deltaPillDown : styles.deltaPillUp,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.deltaPillText,
+                    itemDiff < 0 ? styles.deltaPillTextDown : styles.deltaPillTextUp,
+                  ]}
+                >
+                  {itemDiff < 0 ? '↓' : '↑'} {formatCompactTRY(Math.abs(itemDiff))}
+                </Text>
+              </View>
+            </View>
+          ) : null}
+
+          <View style={styles.itemControls}>
+            <View style={styles.stepper}>
+              <Pressable
+                style={[styles.stepBtn, item.quantity <= 1 && styles.stepBtnDisabled]}
+                disabled={item.quantity <= 1}
+                onPress={() => updateItemQuantity(cart.id, item.id, item.quantity - 1)}
+              >
+                <Ionicons
+                  name="remove"
+                  size={16}
+                  color={item.quantity <= 1 ? colors.textMuted : colors.text}
+                />
+              </Pressable>
+              <Text style={styles.qtyText}>{item.quantity}</Text>
+              <Pressable
+                style={styles.stepBtn}
+                onPress={() => updateItemQuantity(cart.id, item.id, item.quantity + 1)}
+              >
+                <Ionicons name="add" size={16} color={colors.text} />
+              </Pressable>
+            </View>
+
             <Pressable
-              style={[styles.stepBtn, item.quantity <= 1 && styles.stepBtnDisabled]}
-              disabled={item.quantity <= 1}
-              onPress={() => updateItemQuantity(cart.id, item.id, item.quantity - 1)}
+              style={styles.deleteBtn}
+              onPress={() => removeItem(cart.id, item.id)}
+              hitSlop={8}
             >
-              <Ionicons
-                name="remove"
-                size={16}
-                color={item.quantity <= 1 ? colors.textMuted : colors.text}
-              />
-            </Pressable>
-            <Text style={styles.qtyText}>{item.quantity}</Text>
-            <Pressable
-              style={styles.stepBtn}
-              onPress={() => updateItemQuantity(cart.id, item.id, item.quantity + 1)}
-            >
-              <Ionicons name="add" size={16} color={colors.text} />
+              <Ionicons name="trash-outline" size={18} color={colors.danger} />
             </Pressable>
           </View>
-
-          <Pressable
-            style={styles.deleteBtn}
-            onPress={() => removeItem(cart.id, item.id)}
-            hitSlop={8}
-          >
-            <Ionicons name="trash-outline" size={18} color={colors.danger} />
-          </Pressable>
         </View>
       </View>
-    </View>
-  );
+    );
+  };
 
   return (
     <View style={styles.container}>
@@ -213,9 +277,17 @@ export default function CartDetailScreen() {
         data={cart.items}
         keyExtractor={(item) => item.id}
         renderItem={renderItem}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshingPrices}
+            onRefresh={() => void refreshCartPrices(cart.id, { force: true })}
+            tintColor={colors.primary}
+            colors={[colors.primary]}
+          />
+        }
         contentContainerStyle={[
           styles.listContent,
-          { paddingBottom: 118 + Math.max(insets.bottom, 16) },
+          { paddingBottom: (showFooterDiff ? 138 : 118) + Math.max(insets.bottom, 16) },
         ]}
         ListHeaderComponent={
           <View style={styles.topSection}>
@@ -225,6 +297,33 @@ export default function CartDetailScreen() {
                 {cart.items.length} çeşit • {totalQty} adet
               </Text>
             </View>
+
+            {cart.items.length > 0 ? (
+              <View style={styles.priceRefreshStrip}>
+                <Text style={styles.lastCheckedText} numberOfLines={1}>
+                  {cart.lastPriceCheckedAt
+                    ? `Son kontrol: ${formatRelativeDate(cart.lastPriceCheckedAt)}`
+                    : 'Fiyatlar henüz kontrol edilmedi'}
+                </Text>
+                <Pressable
+                  style={[
+                    styles.refreshPricesBtn,
+                    isRefreshingPrices && styles.refreshPricesBtnDisabled,
+                  ]}
+                  disabled={isRefreshingPrices}
+                  onPress={() => void refreshCartPrices(cart.id, { force: true })}
+                >
+                  {isRefreshingPrices ? (
+                    <ActivityIndicator size="small" color={colors.primary} />
+                  ) : (
+                    <Ionicons name="refresh-outline" size={14} color={colors.primary} />
+                  )}
+                  <Text style={styles.refreshPricesBtnText}>
+                    {isRefreshingPrices ? 'Güncelleniyor...' : 'Fiyatları Güncelle'}
+                  </Text>
+                </Pressable>
+              </View>
+            ) : null}
 
             <View style={styles.addActions}>
               <Pressable
@@ -261,13 +360,26 @@ export default function CartDetailScreen() {
           { paddingBottom: Math.max(insets.bottom, 16) + 8 },
         ]}
       >
-        <View style={styles.footerInfo}>
-          <Text style={styles.footerLabel}>
-            {pricedItemCount > 0 ? 'Tahmini Toplam' : `${totalQty} adet ürün`}
-          </Text>
-          <Text style={styles.footerValue}>
-            {pricedItemCount > 0 ? formatCurrencyTRY(total) : 'Aktarıma hazır'}
-          </Text>
+        <View style={styles.footerInfoBlock}>
+          <View style={styles.footerInfo}>
+            <Text style={styles.footerLabel}>
+              {pricedItemCount > 0 ? 'Tahmini Toplam' : `${totalQty} adet ürün`}
+            </Text>
+            <Text style={styles.footerValue}>
+              {pricedItemCount > 0 ? formatCurrencyTRY(total) : 'Aktarıma hazır'}
+            </Text>
+          </View>
+          {showFooterDiff ? (
+            <Text
+              style={[
+                styles.footerDiffText,
+                comparison.diff < 0 ? styles.footerDiffDown : styles.footerDiffUp,
+              ]}
+            >
+              Kaydederken: {formatCompactTRY(comparison.savedTotal)} (
+              {comparison.diff < 0 ? '↓' : '↑'} {formatCompactTRY(Math.abs(comparison.diff))})
+            </Text>
+          ) : null}
         </View>
         <Pressable
           style={[
@@ -372,6 +484,40 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: colors.textSecondary,
   },
+  priceRefreshStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  lastCheckedText: {
+    flex: 1,
+    fontSize: 12,
+    color: colors.textSecondary,
+  },
+  refreshPricesBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: colors.surfaceMuted,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+  },
+  refreshPricesBtnDisabled: {
+    opacity: 0.6,
+  },
+  refreshPricesBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.primary,
+  },
   addActions: {
     flexDirection: 'row',
     gap: 10,
@@ -456,6 +602,49 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.textMuted,
   },
+  outOfStockPill: {
+    backgroundColor: colors.dangerSoft,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+  },
+  outOfStockText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.danger,
+  },
+  priceDeltaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  savedPriceStrike: {
+    fontSize: 11,
+    color: colors.textMuted,
+    textDecorationLine: 'line-through',
+  },
+  deltaPill: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+  },
+  deltaPillDown: {
+    backgroundColor: colors.successSoft,
+  },
+  deltaPillUp: {
+    backgroundColor: colors.warningSoft,
+  },
+  deltaPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  deltaPillTextDown: {
+    color: colors.success,
+  },
+  deltaPillTextUp: {
+    color: colors.warning,
+  },
   itemControls: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -522,10 +711,24 @@ const styles = StyleSheet.create({
     paddingBottom: 22,
     gap: 10,
   },
+  footerInfoBlock: {
+    gap: 2,
+  },
   footerInfo: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'baseline',
+  },
+  footerDiffText: {
+    fontSize: 12,
+    fontWeight: '600',
+    textAlign: 'right',
+  },
+  footerDiffDown: {
+    color: colors.success,
+  },
+  footerDiffUp: {
+    color: colors.warning,
   },
   footerLabel: {
     fontSize: 13,

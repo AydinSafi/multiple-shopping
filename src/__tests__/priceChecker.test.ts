@@ -1,0 +1,340 @@
+import { describe, expect, it, vi } from 'vitest';
+import { CartRepository } from '../storage/cartRepository';
+import { createMemoryStorage } from '../storage/storageDriver';
+import {
+  PRICE_CACHE_TTL_MS,
+  fetchCartPricesBatch,
+  fetchItemLivePrice,
+  isCartPriceStale,
+} from '../stores/priceChecker';
+import type { CartItem, SavedCart } from '../types/cart';
+import { getCartSavedPriceComparison } from '../utils/format';
+
+function makeItem(overrides: Partial<CartItem> = {}): CartItem {
+  return {
+    id: 'item_1',
+    store: 'trendyol',
+    productUrl: 'https://www.trendyol.com/marka/urun-p-123456',
+    productId: '123456',
+    title: 'Test Ürün',
+    priceValue: 500,
+    priceText: '500,00 TL',
+    savedPriceValue: 500,
+    savedPriceText: '500,00 TL',
+    quantity: 1,
+    addedAt: '2026-12-20T10:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function makeCart(overrides: Partial<SavedCart> = {}): SavedCart {
+  return {
+    id: 'cart_1',
+    name: 'Test Sepeti',
+    store: 'trendyol',
+    items: [makeItem()],
+    createdAt: '2026-12-20T10:00:00.000Z',
+    updatedAt: '2026-12-20T10:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function jsonResponse(body: unknown, ok = true, status = 200): Response {
+  return {
+    ok,
+    status,
+    json: async () => body,
+    text: async () => JSON.stringify(body),
+  } as unknown as Response;
+}
+
+describe('priceChecker', () => {
+  it('parses Trendyol JSON price and inStock: false (including variant match)', async () => {
+    const fetchMock = vi.fn(async (url: RequestInfo | URL) => {
+      const urlStr = String(url);
+      expect(urlStr).toContain('contentId=123456');
+      expect(urlStr).toContain('channelId=1');
+      return jsonResponse({
+        result: {
+          inStock: true,
+          merchantListing: {
+            winnerVariant: {
+              inStock: true,
+              price: {
+                sellingPrice: { value: 449.9, text: '449,90 TL' },
+              },
+            },
+            variants: [
+              {
+                value: 'M',
+                inStock: false,
+                price: {
+                  sellingPrice: { value: 399.5, text: '399,50 TL' },
+                },
+              },
+            ],
+          },
+        },
+      });
+    }) as unknown as typeof fetch;
+
+    const item = makeItem({ variantLabel: 'M' });
+    const res = await fetchItemLivePrice(item, { fetchImpl: fetchMock });
+
+    expect(res).toEqual({
+      priceValue: 399.5,
+      priceText: '399,50 TL',
+      inStock: false,
+    });
+  });
+
+  it('parses Trendyol top-level inStock: false and winnerVariant price', async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({
+        result: {
+          inStock: false,
+          merchantListing: {
+            winnerVariant: {
+              price: {
+                sellingPrice: { value: 299.9, text: '299,90 TL' },
+              },
+            },
+          },
+        },
+      })
+    ) as unknown as typeof fetch;
+
+    const item = makeItem({ productId: null, productUrl: 'https://www.trendyol.com/m/x-p-777888' });
+    const res = await fetchItemLivePrice(item, { fetchImpl: fetchMock });
+
+    expect(res).toEqual({
+      priceValue: 299.9,
+      priceText: '299,90 TL',
+      inStock: false,
+    });
+  });
+
+  it('parses Watsons JSON price and outOfStock status', async () => {
+    const fetchMock = vi.fn(async (url: RequestInfo | URL) => {
+      expect(String(url)).toBe(
+        'https://api.watsons.com.tr/api/v2/wtctr-spa/products/104567?fields=FULL&lang=tr_TR&curr=TRY'
+      );
+      return jsonResponse({
+        price: {
+          value: 189.9,
+          formattedValue: '189,90 TL',
+        },
+        stock: {
+          stockLevelStatus: 'outOfStock',
+        },
+      });
+    }) as unknown as typeof fetch;
+
+    const item = makeItem({
+      store: 'watsons',
+      productId: '104567',
+      productUrl: 'https://www.watsons.com.tr/urun/p/BP_104567',
+    });
+
+    const res = await fetchItemLivePrice(item, { fetchImpl: fetchMock });
+    expect(res).toEqual({
+      priceValue: 189.9,
+      priceText: '189,90 TL',
+      inStock: false,
+    });
+  });
+
+  it('enforces concurrency limit and fails soft on network/WAF errors', async () => {
+    let inFlight = 0;
+    let maxInFlight = 0;
+
+    const fetchMock = vi.fn(async (url: RequestInfo | URL) => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      inFlight -= 1;
+
+      const urlStr = String(url);
+      if (urlStr.includes('contentId=2')) {
+        throw new Error('Network error');
+      }
+      if (urlStr.includes('contentId=4')) {
+        return jsonResponse({}, false, 403);
+      }
+      const match = urlStr.match(/contentId=(\d+)/);
+      const id = Number(match?.[1] ?? 1);
+      return jsonResponse({
+        result: {
+          inStock: true,
+          merchantListing: {
+            winnerVariant: {
+              price: {
+                sellingPrice: { value: id * 100, text: `${id * 100},00 TL` },
+              },
+            },
+          },
+        },
+      });
+    }) as unknown as typeof fetch;
+
+    const items = [1, 2, 3, 4, 5, 6].map((n) =>
+      makeItem({
+        id: `item_${n}`,
+        productId: String(n),
+        productUrl: `https://www.trendyol.com/m/u-p-${n}`,
+      })
+    );
+
+    const results = await fetchCartPricesBatch(items, {
+      concurrency: 3,
+      fetchImpl: fetchMock,
+    });
+
+    expect(maxInFlight).toBeLessThanOrEqual(3);
+    expect(maxInFlight).toBeGreaterThan(1);
+    expect(results['item_1']?.priceValue).toBe(100);
+    expect(results['item_2']).toBeUndefined();
+    expect(results['item_3']?.priceValue).toBe(300);
+    expect(results['item_4']).toBeUndefined();
+    expect(results['item_5']?.priceValue).toBe(500);
+    expect(results['item_6']?.priceValue).toBe(600);
+  });
+
+  it('checks isCartPriceStale with 6-hour TTL', () => {
+    const now = Date.parse('2026-12-21T12:00:00.000Z');
+
+    // Empty cart is never stale
+    expect(isCartPriceStale(makeCart({ items: [], lastPriceCheckedAt: null }), now)).toBe(false);
+
+    // Never checked -> stale
+    expect(isCartPriceStale(makeCart({ lastPriceCheckedAt: null }), now)).toBe(true);
+
+    // Checked 2 hours ago -> fresh
+    const twoHoursAgo = new Date(now - 2 * 60 * 60 * 1000).toISOString();
+    expect(isCartPriceStale(makeCart({ lastPriceCheckedAt: twoHoursAgo }), now)).toBe(false);
+
+    // Checked exactly 6 hours ago -> stale
+    const sixHoursAgo = new Date(now - PRICE_CACHE_TTL_MS).toISOString();
+    expect(isCartPriceStale(makeCart({ lastPriceCheckedAt: sixHoursAgo }), now)).toBe(true);
+  });
+});
+
+describe('CartRepository.applyCartPriceUpdates & getCartSavedPriceComparison', () => {
+  it('preserves savedPriceValue while updating priceValue, inStock, and lastPriceCheckedAt without bumping updatedAt', async () => {
+    const repo = new CartRepository(createMemoryStorage());
+    const cart = await repo.createCart({
+      name: 'İndirim Takibi',
+      store: 'trendyol',
+      items: [
+        {
+          store: 'trendyol',
+          productUrl: 'https://www.trendyol.com/m/ayakkabi-p-101',
+          productId: '101',
+          title: 'Ayakkabı',
+          priceValue: 1000,
+          priceText: '1.000,00 TL',
+          quantity: 2,
+        },
+      ],
+    });
+
+    const originalUpdatedAt = cart.updatedAt;
+    const itemId = cart.items[0].id;
+    expect(cart.items[0].savedPriceValue).toBe(1000);
+    expect(cart.items[0].savedPriceText).toBe('1.000,00 TL');
+
+    const checkedAt1 = '2026-12-21T14:00:00.000Z';
+    const updated1 = await repo.applyCartPriceUpdates(
+      cart.id,
+      {
+        [itemId]: {
+          priceValue: 850,
+          priceText: '850,00 TL',
+          inStock: false,
+          checkedAt: checkedAt1,
+        },
+      },
+      checkedAt1
+    );
+
+    expect(updated1?.updatedAt).toBe(originalUpdatedAt);
+    expect(updated1?.lastPriceCheckedAt).toBe(checkedAt1);
+    expect(updated1?.items[0].savedPriceValue).toBe(1000);
+    expect(updated1?.items[0].priceValue).toBe(850);
+    expect(updated1?.items[0].priceText).toBe('850,00 TL');
+    expect(updated1?.items[0].inStock).toBe(false);
+    expect(updated1?.items[0].priceCheckedAt).toBe(checkedAt1);
+
+    // Subsequent failed price fetch (null) must NOT wipe existing priceValue
+    const checkedAt2 = '2026-12-21T20:00:00.000Z';
+    const updated2 = await repo.applyCartPriceUpdates(
+      cart.id,
+      {
+        [itemId]: {
+          priceValue: null,
+          priceText: null,
+          inStock: true,
+          checkedAt: checkedAt2,
+        },
+      },
+      checkedAt2
+    );
+
+    expect(updated2?.items[0].priceValue).toBe(850);
+    expect(updated2?.items[0].savedPriceValue).toBe(1000);
+    expect(updated2?.items[0].inStock).toBe(true);
+
+    const comparison = getCartSavedPriceComparison(updated1!.items);
+    expect(comparison).toEqual({
+      currentTotal: 1700,
+      savedTotal: 2000,
+      diff: -300,
+      outOfStockCount: 1,
+      hasBaseline: true,
+    });
+  });
+
+  it('backfills savedPriceValue on older saved items that lack it', async () => {
+    const storage = createMemoryStorage();
+    const legacyCart: SavedCart = {
+      id: 'legacy_1',
+      name: 'Eski Sepet',
+      store: 'trendyol',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      items: [
+        {
+          id: 'legacy_item_1',
+          store: 'trendyol',
+          productUrl: 'https://www.trendyol.com/m/canta-p-202',
+          productId: '202',
+          title: 'Çanta',
+          priceValue: 600,
+          priceText: '600,00 TL',
+          quantity: 1,
+          addedAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+    };
+    await storage.setItem('multiple_shopping:carts:v1', JSON.stringify([legacyCart]));
+
+    const repo = new CartRepository(storage);
+    const checkedAt = '2026-12-21T15:00:00.000Z';
+    const updated = await repo.applyCartPriceUpdates(
+      'legacy_1',
+      {
+        legacy_item_1: {
+          priceValue: 720,
+          priceText: '720,00 TL',
+          inStock: true,
+          checkedAt,
+        },
+      },
+      checkedAt
+    );
+
+    expect(updated?.items[0].savedPriceValue).toBe(600);
+    expect(updated?.items[0].savedPriceText).toBe('600,00 TL');
+    expect(updated?.items[0].priceValue).toBe(720);
+  });
+});

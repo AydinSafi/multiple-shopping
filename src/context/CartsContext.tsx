@@ -1,6 +1,15 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { CartRepository } from '../storage/cartRepository';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { CartRepository, type ItemPriceUpdate } from '../storage/cartRepository';
 import { asyncStorageDriver } from '../storage/storageDriver';
+import { fetchCartPricesBatch, isCartPriceStale } from '../stores/priceChecker';
 import {
   DEFAULT_APP_SETTINGS,
   type AppSettings,
@@ -35,6 +44,11 @@ interface CartsContextValue {
   ) => Promise<SavedCart | null>;
   removeItem: (cartId: string, itemId: string) => Promise<SavedCart | null>;
   markCartSynced: (cartId: string) => Promise<SavedCart | null>;
+  refreshCartPrices: (
+    cartId: string,
+    options?: { force?: boolean }
+  ) => Promise<{ updatedCount: number; checkedCount: number }>;
+  refreshingCartIds: Record<string, boolean>;
   updateSettings: (partial: Partial<AppSettings>) => Promise<AppSettings>;
   exportBackupJson: () => Promise<string>;
   importBackupJson: (raw: string) => Promise<{ importedCount: number }>;
@@ -51,6 +65,8 @@ export function CartsProvider({ children }: { children: React.ReactNode }) {
   const [settings, setSettings] = useState<AppSettings>({ ...DEFAULT_APP_SETTINGS });
   const [loading, setLoading] = useState(true);
   const [pendingSharedUrl, setPendingSharedUrl] = useState<string | null>(null);
+  const [refreshingCartIds, setRefreshingCartIds] = useState<Record<string, boolean>>({});
+  const inFlightPriceRefreshRef = useRef<Set<string>>(new Set());
 
   const refresh = useCallback(async () => {
     const [nextCarts, nextSettings] = await Promise.all([
@@ -159,6 +175,60 @@ export function CartsProvider({ children }: { children: React.ReactNode }) {
     return updated;
   }, []);
 
+  const refreshCartPrices = useCallback(
+    async (
+      cartId: string,
+      options?: { force?: boolean }
+    ): Promise<{ updatedCount: number; checkedCount: number }> => {
+      if (inFlightPriceRefreshRef.current.has(cartId)) {
+        return { updatedCount: 0, checkedCount: 0 };
+      }
+
+      const cart = await defaultRepository.getCart(cartId);
+      if (!cart || cart.items.length === 0) {
+        return { updatedCount: 0, checkedCount: 0 };
+      }
+
+      if (!options?.force && !isCartPriceStale(cart)) {
+        return { updatedCount: 0, checkedCount: 0 };
+      }
+
+      inFlightPriceRefreshRef.current.add(cartId);
+      setRefreshingCartIds((prev) => ({ ...prev, [cartId]: true }));
+
+      try {
+        const fetched = await fetchCartPricesBatch(cart.items);
+        const checkedAt = new Date().toISOString();
+        const updates: Record<string, ItemPriceUpdate> = {};
+        for (const [itemId, res] of Object.entries(fetched)) {
+          updates[itemId] = {
+            priceValue: res.priceValue,
+            priceText: res.priceText,
+            inStock: res.inStock,
+            checkedAt,
+          };
+        }
+
+        await defaultRepository.applyCartPriceUpdates(cartId, updates, checkedAt);
+        setCarts(await defaultRepository.listCarts());
+
+        return {
+          updatedCount: Object.keys(updates).length,
+          checkedCount: cart.items.length,
+        };
+      } finally {
+        inFlightPriceRefreshRef.current.delete(cartId);
+        setRefreshingCartIds((prev) => {
+          if (!prev[cartId]) return prev;
+          const next = { ...prev };
+          delete next[cartId];
+          return next;
+        });
+      }
+    },
+    []
+  );
+
   const updateSettings = useCallback(async (partial: Partial<AppSettings>) => {
     const next = await defaultRepository.updateSettings(partial);
     setSettings(next);
@@ -190,6 +260,8 @@ export function CartsProvider({ children }: { children: React.ReactNode }) {
       updateItemQuantity,
       removeItem,
       markCartSynced,
+      refreshCartPrices,
+      refreshingCartIds,
       updateSettings,
       exportBackupJson,
       importBackupJson,
@@ -212,6 +284,8 @@ export function CartsProvider({ children }: { children: React.ReactNode }) {
       updateItemQuantity,
       removeItem,
       markCartSynced,
+      refreshCartPrices,
+      refreshingCartIds,
       updateSettings,
       exportBackupJson,
       importBackupJson,
