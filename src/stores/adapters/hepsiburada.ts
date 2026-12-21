@@ -73,7 +73,9 @@ export const hepsiburadaAdapter: StoreAdapter = {
   },
 
   buildReadCartScript(): string {
-    const cartRowQuery = JSON.stringify(getStoreSelectorConfig('hepsiburada').cartRowSelectors.join(', '));
+    const cfg = getStoreSelectorConfig('hepsiburada');
+    const basketApiUrl = JSON.stringify(cfg.basketItemsApiUrl ?? '');
+    const cartRowQuery = JSON.stringify(cfg.cartRowSelectors.join(', '));
     return wrapInjectedScript(
       'read_cart',
       `
@@ -82,6 +84,8 @@ export const hepsiburadaAdapter: StoreAdapter = {
         __post({ type: 'error', action: 'read_cart', message: 'Doğrulama ekranı algılandı. Lütfen önce doğrulamayı tamamlayın.' });
         return;
       }
+
+      function readCartFromDom() {
       var items = [];
       var seen = {};
       var RECOMMENDATION_SELECTOR = '[class*="recommend" i], [class*="slider" i], [class*="carousel" i], [class*="widget" i], [class*="similar" i], [class*="cross-sell" i], [data-test-id*="recommend" i]';
@@ -157,6 +161,83 @@ export const hepsiburadaAdapter: StoreAdapter = {
       });
 
       __post({ type: 'cart_items', items: items, url: url });
+      }
+
+      var apiUrl = ${basketApiUrl};
+      if (!apiUrl) {
+        readCartFromDom();
+        return;
+      }
+
+      fetch(apiUrl, {
+        method: 'GET',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json; charset=utf-8' }
+      })
+        .then(function (resp) {
+          if (resp.status === 204) {
+            __post({ type: 'cart_items', items: [], url: url });
+            return null;
+          }
+          if (!resp.ok) throw new Error('hb_basket_get_' + resp.status);
+          return resp.json();
+        })
+        .then(function (json) {
+          if (!json) return;
+          var root = (json && json.data) ? json.data : (json && json.result ? json.result : json);
+          var rawItems =
+            (root && Array.isArray(root.items) && root.items) ||
+            (root && Array.isArray(root.basketItemList) && root.basketItemList) ||
+            (root && Array.isArray(root.itemList) && root.itemList) ||
+            (root && Array.isArray(root.products) && root.products) ||
+            null;
+          if (!rawItems) {
+            readCartFromDom();
+            return;
+          }
+          var mapped = [];
+          rawItems.forEach(function (it) {
+            if (!it) return;
+            var sku = it.sku || it.productSku || it.catalogName || (it.product && it.product.sku) || null;
+            var listingId = it.listingId || it.listing || (it.product && it.product.listingId) || null;
+            var title = (it.productName || it.name || (it.product && it.product.name) || '').toString().trim();
+            if (!title) return;
+            var rawHref = it.productPageUrl || it.productUrl || it.url || (sku ? ('https://www.hepsiburada.com/urun-p-' + sku) : '');
+            if (!rawHref) return;
+            var fullUrl = __absUrl(rawHref);
+            var imgRaw = it.productImageUrl || it.imageUrl || (Array.isArray(it.images) ? it.images[0] : null);
+            var img = imgRaw ? __extractImageUrl(String(imgRaw).replace('{size}', '500')) : null;
+            var rawPrice =
+              (it.price && typeof it.price.amount === 'number' ? it.price.amount : null) ||
+              (typeof it.price === 'number' ? it.price : null) ||
+              (typeof it.unitPrice === 'number' ? it.unitPrice : null);
+            var priceText =
+              (it.price && it.price.text) ||
+              (typeof rawPrice === 'number' && rawPrice > 0 ? rawPrice.toFixed(2).replace('.', ',') + ' TL' : null);
+            var qty = Math.max(1, parseInt(String(it.quantity || 1), 10) || 1);
+
+            mapped.push({
+              productUrl: fullUrl,
+              productId: sku ? String(sku).toUpperCase() : null,
+              merchantId: it.merchantId ? String(it.merchantId) : null,
+              listingId: listingId ? String(listingId) : null,
+              variantLabel: it.variant ? String(it.variant).trim() : null,
+              title: title,
+              imageUrl: img,
+              priceText: priceText,
+              priceValue: typeof rawPrice === 'number' && rawPrice > 0 ? rawPrice : __parsePrice(priceText),
+              quantity: qty
+            });
+          });
+          if (mapped.length === 0 && rawItems.length > 0) {
+            readCartFromDom();
+            return;
+          }
+          __post({ type: 'cart_items', items: mapped, url: url });
+        })
+        .catch(function () {
+          readCartFromDom();
+        });
       `
     );
   },
@@ -244,9 +325,9 @@ export const hepsiburadaAdapter: StoreAdapter = {
   },
 
   buildClearCartStepScript(): string {
-    const removeSelectorsJson = JSON.stringify(
-      getStoreSelectorConfig('hepsiburada').removeButtonSelectors
-    );
+    const cfg = getStoreSelectorConfig('hepsiburada');
+    const deleteAllUrl = JSON.stringify(cfg.deleteItemApiBaseUrl ?? '');
+    const removeSelectorsJson = JSON.stringify(cfg.removeButtonSelectors);
     return wrapInjectedScript(
       'clear_cart_step',
       `
@@ -254,6 +335,8 @@ export const hepsiburadaAdapter: StoreAdapter = {
         __post({ type: 'error', action: 'clear_cart_step', message: 'Doğrulama ekranı algılandı.' });
         return;
       }
+
+      function clearCartViaDom() {
       var removeSelectors = ${removeSelectorsJson};
       var removeButtons = [];
       removeSelectors.forEach(function (sel) {
@@ -301,6 +384,34 @@ export const hepsiburadaAdapter: StoreAdapter = {
           });
         }, 700);
       }, 450);
+      }
+
+      var apiDeleteAllUrl = ${deleteAllUrl};
+      if (!apiDeleteAllUrl) {
+        clearCartViaDom();
+        return;
+      }
+
+      fetch(apiDeleteAllUrl, {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json; charset=utf-8' }
+      })
+        .then(function (resp) {
+          if (resp.status === 200 || resp.status === 204) {
+            __post({
+              type: 'clear_cart_step',
+              remainingCount: 0,
+              clickedRemove: true,
+              done: true
+            });
+          } else {
+            clearCartViaDom();
+          }
+        })
+        .catch(function () {
+          clearCartViaDom();
+        });
       `
     );
   },
@@ -411,6 +522,103 @@ export const hepsiburadaAdapter: StoreAdapter = {
           });
         }, 900);
       }, 350);
+      `
+    );
+  },
+
+  buildFastAddToCartScript(item: CartItem): string {
+    const cfg = getStoreSelectorConfig('hepsiburada');
+    const addApiUrl = JSON.stringify(cfg.addItemApiUrl ?? '');
+    const seedJson = JSON.stringify({
+      sku: item.productId ?? null,
+      productUrl: item.productUrl,
+      listingId: item.listingId ?? null,
+      imageUrl: item.imageUrl ?? '',
+      title: item.title,
+      quantity: Math.max(1, item.quantity || 1),
+    });
+
+    return wrapInjectedScript(
+      'fast_add_to_cart',
+      `
+      if (__isChallengePage()) {
+        __post({
+          type: 'add_to_cart_result',
+          success: false,
+          challengeDetected: true,
+          message: 'Güvenlik doğrulaması algılandı. Lütfen doğrulamayı tamamlayıp "Devam Et"e basın.'
+        });
+        return;
+      }
+
+      var addUrl = ${addApiUrl};
+      var seed = ${seedJson};
+      var sku = seed.sku;
+      if (!sku && seed.productUrl) {
+        var m = seed.productUrl.match(/-(?:p|pm)-([A-Za-z0-9]+)/i);
+        if (m) sku = m[1].toUpperCase();
+      }
+      if (!addUrl || !sku || !seed.listingId) {
+        __post({ type: 'fast_add_fallback', reason: 'missing_hb_sku_or_listing' });
+        return;
+      }
+
+      var qty = Math.max(1, parseInt(String(seed.quantity || 1), 10) || 1);
+      var body = {
+        product: {
+          metadata: {
+            sku: String(sku),
+            listingId: String(seed.listingId),
+            imageUrl: seed.imageUrl || '',
+            name: seed.title || ''
+          },
+          quantity: qty,
+          origin: 'SfProductDetail'
+        }
+      };
+
+      fetch(addUrl, {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+        body: JSON.stringify(body)
+      })
+        .then(function (resp) {
+          if (resp.status === 401) {
+            __post({ type: 'auth_status', loggedIn: false, url: window.location.href });
+            return null;
+          }
+          if (!resp.ok) throw new Error('hb_put_' + resp.status);
+          return resp.json();
+        })
+        .then(function (json) {
+          if (!json) return;
+          if (json.success === true) {
+            __post({
+              type: 'add_to_cart_result',
+              success: true,
+              addedAllQuantity: true,
+              message: 'Hızlı aktarımla sepete eklendi (' + qty + ' adet)'
+            });
+            return;
+          }
+          var msg = __norm(json.userFriendlyMessage || '');
+          if (msg.indexOf('stok') >= 0 || msg.indexOf('tükendi') >= 0 || msg.indexOf('temin') >= 0) {
+            __post({
+              type: 'add_to_cart_result',
+              success: false,
+              message: 'Ürün tükenmiş (stokta yok)'
+            });
+            return;
+          }
+          __post({ type: 'fast_add_fallback', reason: 'hb_put_unsuccessful' });
+        })
+        .catch(function (err) {
+          __post({
+            type: 'fast_add_fallback',
+            reason: (err && err.message) ? String(err.message) : 'hb_put_network_error'
+          });
+        });
       `
     );
   },

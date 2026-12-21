@@ -108,6 +108,9 @@ export const BUILTIN_ADAPTERS_CONFIG: RemoteAdaptersConfig = {
       ],
     },
     hepsiburada: {
+      basketItemsApiUrl: 'https://checkout.hepsiburada.com/web/api/v1/basket/all',
+      deleteItemApiBaseUrl: 'https://checkout.hepsiburada.com/web/api/v1/basket/all',
+      addItemApiUrl: 'https://checkout.hepsiburada.com/api/basket',
       cartRowSelectors: [
         '[class*="basket_item"]',
         '[data-test-id*="cart-item"]',
