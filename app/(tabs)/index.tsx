@@ -79,7 +79,7 @@ export default function CartsHomeScreen() {
     const adapter = getStoreAdapter(item.store);
     const totalQty = getCartTotalQuantity(item.items);
     const { total, pricedItemCount } = getCartEstimatedTotal(item.items);
-    const previewItems = item.items.slice(0, 3);
+    const previewItems = item.items.slice(0, 5);
 
     return (
       <Pressable
@@ -103,30 +103,33 @@ export default function CartsHomeScreen() {
         </View>
 
         {previewItems.length > 0 ? (
-          <View style={styles.previewList}>
+          <View style={styles.thumbStrip}>
             {previewItems.map((prod) => (
-              <View key={prod.id} style={styles.previewRow}>
+              <View key={prod.id} style={styles.thumbSlot}>
                 {prod.imageUrl ? (
                   <Image
                     source={{ uri: prod.imageUrl }}
-                    style={styles.previewThumb}
+                    style={styles.stripThumb}
                     cachePolicy="memory-disk"
                     contentFit="cover"
                     transition={150}
                   />
                 ) : (
-                  <View style={[styles.previewThumb, styles.previewThumbPlaceholder]}>
-                    <Ionicons name="bag-outline" size={13} color={colors.textMuted} />
+                  <View style={[styles.stripThumb, styles.previewThumbPlaceholder]}>
+                    <Ionicons name="bag-outline" size={16} color={colors.textMuted} />
                   </View>
                 )}
-                <Text style={styles.previewTitle} numberOfLines={1}>
-                  {prod.quantity > 1 ? `${prod.quantity}x ` : ''}
-                  {prod.title}
-                </Text>
+                {prod.quantity > 1 ? (
+                  <View style={styles.qtyChip}>
+                    <Text style={styles.qtyChipText}>{prod.quantity}x</Text>
+                  </View>
+                ) : null}
               </View>
             ))}
-            {item.items.length > 3 ? (
-              <Text style={styles.moreText}>+{item.items.length - 3} ürün daha</Text>
+            {item.items.length > 5 ? (
+              <View style={styles.moreThumbBadge}>
+                <Text style={styles.moreThumbText}>+{item.items.length - 5}</Text>
+              </View>
             ) : null}
           </View>
         ) : (
@@ -446,37 +449,58 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     marginTop: 2,
   },
-  previewList: {
+  thumbStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     marginTop: 12,
     paddingTop: 10,
     borderTopWidth: 1,
     borderTopColor: colors.surfaceMuted,
-    gap: 7,
   },
-  previewRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  thumbSlot: {
+    position: 'relative',
   },
-  previewThumb: {
-    width: 28,
-    height: 28,
-    borderRadius: 6,
+  stripThumb: {
+    width: 44,
+    height: 44,
+    borderRadius: 10,
     backgroundColor: colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  qtyChip: {
+    position: 'absolute',
+    bottom: -3,
+    right: -3,
+    backgroundColor: colors.primary,
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    borderRadius: 6,
+  },
+  qtyChipText: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  moreThumbBadge: {
+    width: 44,
+    height: 44,
+    borderRadius: 10,
+    backgroundColor: colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  moreThumbText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: colors.textSecondary,
   },
   previewThumbPlaceholder: {
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  previewTitle: {
-    flex: 1,
-    fontSize: 13,
-    color: colors.text,
-  },
-  moreText: {
-    fontSize: 12,
-    color: colors.textMuted,
-    fontWeight: '600',
   },
   emptyCardHint: {
     marginTop: 12,

@@ -10,7 +10,9 @@ import {
   View,
 } from 'react-native';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
+import { Image } from 'expo-image';
 import * as Clipboard from 'expo-clipboard';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { Ionicons } from '@expo/vector-icons';
 import { useCarts } from '@/context/CartsContext';
@@ -80,12 +82,13 @@ function getStatusIcon(status: SyncItemStatus): {
 }
 
 export default function SyncCartScreen() {
+  const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { carts, settings, markCartSynced } = useCarts();
 
   const cart = useMemo(() => carts.find((c) => c.id === id) ?? null, [carts, id]);
   const [state, dispatch] = useReducer(syncReducer, undefined, createInitialSyncState);
-  const [showDetails, setShowDetails] = useState(false);
+  const [showWebView, setShowWebView] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
   const [copiedLogs, setCopiedLogs] = useState(false);
   const [syncLogs, setSyncLogs] = useState<string[]>([]);
@@ -472,6 +475,7 @@ export default function SyncCartScreen() {
     state.phase === 'clearing_cart' ||
     state.phase === 'adding_items' ||
     state.phase === 'verifying_cart';
+  const webViewVisible = isPaused || showWebView;
 
   return (
     <View style={styles.container}>
@@ -531,70 +535,12 @@ export default function SyncCartScreen() {
           <Text style={styles.statusText} numberOfLines={2}>
             {state.statusMessage}
           </Text>
-          <Pressable onPress={() => setShowDetails((v) => !v)} hitSlop={8}>
-            <Text style={styles.toggleText}>{showDetails ? 'Gizle' : 'Detay'}</Text>
-          </Pressable>
+          {!isPaused ? (
+            <Pressable onPress={() => setShowWebView((v) => !v)} hitSlop={8}>
+              <Text style={styles.toggleText}>{showWebView ? 'Liste' : 'Sayfa'}</Text>
+            </Pressable>
+          ) : null}
         </View>
-
-        {showDetails ? (
-          <View style={styles.detailsContainer}>
-            <ScrollView style={styles.detailsList}>
-              {state.items.map((item) => {
-                const status = state.itemStatuses[item.id] ?? 'pending';
-                const itemMsg = state.itemMessages[item.id];
-                const icon = getStatusIcon(status);
-                return (
-                  <View key={item.id} style={styles.detailRow}>
-                    <Ionicons name={icon.name} size={16} color={icon.color} />
-                    <View style={styles.detailTextWrap}>
-                      <Text style={styles.detailTitle} numberOfLines={1}>
-                        {item.quantity > 1 ? `${item.quantity}x ` : ''}
-                        {item.title}
-                      </Text>
-                      {itemMsg && (status === 'failed' || status === 'skipped') ? (
-                        <Text style={styles.detailSubError} numberOfLines={1}>
-                          {itemMsg}
-                        </Text>
-                      ) : null}
-                    </View>
-                  </View>
-                );
-              })}
-            </ScrollView>
-
-            <View style={styles.logBar}>
-              <Pressable style={styles.logChip} onPress={() => setShowLogs((v) => !v)}>
-                <Ionicons name="terminal-outline" size={13} color={colors.textSecondary} />
-                <Text style={styles.logChipText}>
-                  {showLogs ? 'Logu Gizle' : `Log (${syncLogs.length})`}
-                </Text>
-              </Pressable>
-              <Pressable style={styles.logChipPrimary} onPress={handleCopyLogs}>
-                <Ionicons
-                  name={copiedLogs ? 'checkmark' : 'copy-outline'}
-                  size={13}
-                  color={copiedLogs ? colors.success : colors.primary}
-                />
-                <Text
-                  style={[
-                    styles.logChipPrimaryText,
-                    copiedLogs && { color: colors.success },
-                  ]}
-                >
-                  {copiedLogs ? 'Kopyalandı' : 'Logu Kopyala'}
-                </Text>
-              </Pressable>
-            </View>
-
-            {showLogs ? (
-              <ScrollView style={styles.logBox}>
-                <Text style={styles.logText} selectable>
-                  {syncLogs.length > 0 ? syncLogs.join('\n') : 'Henüz log kaydı yok.'}
-                </Text>
-              </ScrollView>
-            ) : null}
-          </View>
-        ) : null}
       </View>
 
       {/* Pause / Action Banner */}
@@ -667,29 +613,129 @@ export default function SyncCartScreen() {
         </View>
       ) : null}
 
-      {/* Embedded Store WebView */}
-      <WebView<object>
-        ref={webViewRef}
-        source={initialSource}
-        style={styles.webview}
-        userAgent={MOBILE_BROWSER_USER_AGENT}
-        injectedJavaScript={adapter.buildCleanUiScript()}
-        javaScriptEnabled
-        domStorageEnabled
-        cacheEnabled
-        cacheMode="LOAD_DEFAULT"
-        mixedContentMode="compatibility"
-        sharedCookiesEnabled
-        thirdPartyCookiesEnabled
-        onMessage={handleMessage}
-        onNavigationStateChange={(nav) => {
-          if (nav.url) currentUrlRef.current = nav.url;
-        }}
-        onLoadEnd={(e) => {
-          webViewRef.current?.injectJavaScript(adapter.buildCleanUiScript());
-          handleLoadEnd(e.nativeEvent.url);
-        }}
-      />
+      {/* Native-first live progress list (hidden when WebView needs user interaction) */}
+      {!webViewVisible ? (
+        <ScrollView
+          style={styles.nativeList}
+          contentContainerStyle={[
+            styles.nativeListContent,
+            { paddingBottom: Math.max(insets.bottom, 16) + 12 },
+          ]}
+          showsVerticalScrollIndicator={false}
+        >
+          {state.items.map((item) => {
+            const status = state.itemStatuses[item.id] ?? 'pending';
+            const itemMsg = state.itemMessages[item.id];
+            const icon = getStatusIcon(status);
+            return (
+              <View
+                key={item.id}
+                style={[
+                  styles.itemCard,
+                  status === 'adding' && { borderColor: adapter.meta.brandColor },
+                  status === 'failed' && { borderColor: colors.danger + '55' },
+                ]}
+              >
+                {item.imageUrl ? (
+                  <Image
+                    source={{ uri: item.imageUrl }}
+                    style={styles.itemThumb}
+                    cachePolicy="memory-disk"
+                    contentFit="cover"
+                  />
+                ) : (
+                  <View style={[styles.itemThumb, styles.itemThumbPlaceholder]}>
+                    <Ionicons name="bag-outline" size={18} color={colors.textMuted} />
+                  </View>
+                )}
+                <View style={styles.itemBody}>
+                  <Text style={styles.itemTitle} numberOfLines={2}>
+                    {item.title}
+                  </Text>
+                  <Text style={styles.itemMeta}>
+                    {item.quantity > 1 ? `${item.quantity} adet` : '1 adet'}
+                    {item.variantLabel ? ` • ${item.variantLabel}` : ''}
+                    {item.priceText ? ` • ${item.priceText}` : ''}
+                  </Text>
+                  {itemMsg && (status === 'failed' || status === 'skipped') ? (
+                    <Text style={styles.detailSubError} numberOfLines={2}>
+                      {itemMsg}
+                    </Text>
+                  ) : null}
+                </View>
+                <View style={styles.itemStatusIcon}>
+                  {status === 'adding' ? (
+                    <ActivityIndicator size="small" color={adapter.meta.brandColor} />
+                  ) : (
+                    <Ionicons name={icon.name} size={22} color={icon.color} />
+                  )}
+                </View>
+              </View>
+            );
+          })}
+
+          <View style={styles.logBar}>
+            <Pressable style={styles.logChip} onPress={() => setShowLogs((v) => !v)}>
+              <Ionicons name="terminal-outline" size={13} color={colors.textSecondary} />
+              <Text style={styles.logChipText}>
+                {showLogs ? 'Logu Gizle' : `Log (${syncLogs.length})`}
+              </Text>
+            </Pressable>
+            <Pressable style={styles.logChipPrimary} onPress={handleCopyLogs}>
+              <Ionicons
+                name={copiedLogs ? 'checkmark' : 'copy-outline'}
+                size={13}
+                color={copiedLogs ? colors.success : colors.primary}
+              />
+              <Text
+                style={[
+                  styles.logChipPrimaryText,
+                  copiedLogs && { color: colors.success },
+                ]}
+              >
+                {copiedLogs ? 'Kopyalandı' : 'Logu Kopyala'}
+              </Text>
+            </Pressable>
+          </View>
+
+          {showLogs ? (
+            <ScrollView style={styles.logBox}>
+              <Text style={styles.logText} selectable>
+                {syncLogs.length > 0 ? syncLogs.join('\n') : 'Henüz log kaydı yok.'}
+              </Text>
+            </ScrollView>
+          ) : null}
+        </ScrollView>
+      ) : null}
+
+      {/* Embedded Store WebView: hidden 1x1 during fast API sync, automatically visible for login/CAPTCHA/variant */}
+      <View
+        pointerEvents={webViewVisible ? 'auto' : 'none'}
+        style={webViewVisible ? styles.webviewVisible : styles.webviewHidden}
+      >
+        <WebView<object>
+          ref={webViewRef}
+          source={initialSource}
+          style={styles.webview}
+          userAgent={MOBILE_BROWSER_USER_AGENT}
+          injectedJavaScript={adapter.buildCleanUiScript()}
+          javaScriptEnabled
+          domStorageEnabled
+          cacheEnabled
+          cacheMode="LOAD_DEFAULT"
+          mixedContentMode="compatibility"
+          sharedCookiesEnabled
+          thirdPartyCookiesEnabled
+          onMessage={handleMessage}
+          onNavigationStateChange={(nav) => {
+            if (nav.url) currentUrlRef.current = nav.url;
+          }}
+          onLoadEnd={(e) => {
+            webViewRef.current?.injectJavaScript(adapter.buildCleanUiScript());
+            handleLoadEnd(e.nativeEvent.url);
+          }}
+        />
+      </View>
     </View>
   );
 }
@@ -919,6 +965,63 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.danger,
     fontWeight: '600',
+  },
+  nativeList: {
+    flex: 1,
+  },
+  nativeListContent: {
+    padding: 14,
+    gap: 10,
+  },
+  itemCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 10,
+  },
+  itemThumb: {
+    width: 46,
+    height: 46,
+    borderRadius: radius.sm,
+    backgroundColor: colors.surfaceMuted,
+  },
+  itemThumbPlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  itemBody: {
+    flex: 1,
+    gap: 2,
+  },
+  itemTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  itemMeta: {
+    fontSize: 11,
+    color: colors.textSecondary,
+  },
+  itemStatusIcon: {
+    width: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  webviewVisible: {
+    flex: 1,
+  },
+  webviewHidden: {
+    position: 'absolute',
+    width: 1,
+    height: 1,
+    opacity: 0,
+    bottom: 0,
+    right: 0,
+    overflow: 'hidden',
   },
   webview: {
     flex: 1,

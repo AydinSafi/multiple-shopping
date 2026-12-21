@@ -48,11 +48,19 @@ export default function StoresScreen() {
   const [importedStore, setImportedStore] = useState<StoreId>('trendyol');
   const [importedItems, setImportedItems] = useState<ExtractedCartItem[]>([]);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [toast, setToast] = useState<{ message: string; cartId?: string } | null>(null);
 
   const bgWebViewRef = useRef<WebView<object>>(null);
   const loginWebViewRef = useRef<WebView<object>>(null);
   const bgRequestedRef = useRef<boolean>(false);
   const bgTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showToast = (message: string, cartId?: string) => {
+    if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
+    setToast({ message, cartId });
+    toastTimeoutRef.current = setTimeout(() => setToast(null), 4000);
+  };
 
   // Hydrate persisted connection hints without mounting any WebView
   useEffect(() => {
@@ -99,6 +107,7 @@ export default function StoresScreen() {
   useEffect(() => {
     return () => {
       if (bgTimeoutRef.current) clearTimeout(bgTimeoutRef.current);
+      if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
     };
   }, []);
 
@@ -189,10 +198,7 @@ export default function StoresScreen() {
     if (msg.type === 'auth_status' && msg.loggedIn) {
       persistStatus(store, 'connected');
       setLoginModal(null);
-      Alert.alert(
-        'Hesap Bağlandı',
-        `${getStoreAdapter(store).meta.displayName} oturumunuz kaydedildi. Artık "Mevcut Sepeti Kaydet" ile sepetinizi tek tıkla çekebilirsiniz.`
-      );
+      showToast(`${getStoreAdapter(store).meta.displayName} hesabı bağlandı`);
     }
   };
 
@@ -214,13 +220,15 @@ export default function StoresScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <View style={styles.introBanner}>
-          <Ionicons name="sparkles-outline" size={18} color={colors.primary} />
-          <Text style={styles.introText}>
-            Mağaza hesabına 1 kez giriş yap; alışverişini normal Trendyol/Hepsiburada uygulamasında
-            yapıp sepetini tek tıkla buraya kaydet.
-          </Text>
-        </View>
+        {statuses.trendyol !== 'connected' && statuses.hepsiburada !== 'connected' ? (
+          <View style={styles.introBanner}>
+            <Ionicons name="sparkles-outline" size={18} color={colors.primary} />
+            <Text style={styles.introText}>
+              Mağaza hesabına 1 kez giriş yap; alışverişini normal Trendyol/Hepsiburada uygulamasında
+              yapıp sepetini tek tıkla buraya kaydet.
+            </Text>
+          </View>
+        ) : null}
 
         {STORE_LIST.map((storeMeta) => {
           const storeId = storeMeta.id;
@@ -230,7 +238,13 @@ export default function StoresScreen() {
           const savedCount = cartCounts[storeId];
 
           return (
-            <View key={storeId} style={styles.storeCard}>
+            <View
+              key={storeId}
+              style={[
+                styles.storeCard,
+                { borderLeftWidth: 4, borderLeftColor: storeMeta.brandColor },
+              ]}
+            >
               <View style={styles.cardTop}>
                 <StoreIcon store={storeId} size={40} />
                 <View style={styles.cardMeta}>
@@ -486,16 +500,31 @@ export default function StoresScreen() {
         items={importedItems}
         onClose={() => setShowImportModal(false)}
         onSaved={(cartId, count) => {
-          Alert.alert(
-            'Sepet Kaydedildi',
-            `${count} ürün seçtiğiniz sepete kaydedildi.`,
-            [
-              { text: 'Tamam', style: 'cancel' },
-              { text: 'Sepete Bak', onPress: () => router.push(`/cart/${cartId}`) },
-            ]
-          );
+          showToast(`${count} ürün sepete kaydedildi`, cartId);
         }}
       />
+
+      {/* Non-blocking bottom Toast notification */}
+      {toast ? (
+        <View style={styles.toastBar}>
+          <Ionicons name="checkmark-circle" size={18} color="#4ADE80" />
+          <Text style={styles.toastText} numberOfLines={1}>
+            {toast.message}
+          </Text>
+          {toast.cartId ? (
+            <Pressable
+              onPress={() => {
+                const targetId = toast.cartId;
+                setToast(null);
+                if (targetId) router.push(`/cart/${targetId}`);
+              }}
+              hitSlop={8}
+            >
+              <Text style={styles.toastAction}>Görüntüle</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -728,5 +757,30 @@ const styles = StyleSheet.create({
   },
   modalWebView: {
     flex: 1,
+  },
+  toastBar: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    bottom: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: colors.primary,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: radius.md,
+    elevation: 6,
+  },
+  toastText: {
+    flex: 1,
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  toastAction: {
+    color: '#FDBA74',
+    fontSize: 13,
+    fontWeight: '800',
   },
 });
