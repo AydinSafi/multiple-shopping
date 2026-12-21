@@ -541,14 +541,22 @@ export default function SyncCartScreen() {
             <ScrollView style={styles.detailsList}>
               {state.items.map((item) => {
                 const status = state.itemStatuses[item.id] ?? 'pending';
+                const itemMsg = state.itemMessages[item.id];
                 const icon = getStatusIcon(status);
                 return (
                   <View key={item.id} style={styles.detailRow}>
                     <Ionicons name={icon.name} size={16} color={icon.color} />
-                    <Text style={styles.detailTitle} numberOfLines={1}>
-                      {item.quantity > 1 ? `${item.quantity}x ` : ''}
-                      {item.title}
-                    </Text>
+                    <View style={styles.detailTextWrap}>
+                      <Text style={styles.detailTitle} numberOfLines={1}>
+                        {item.quantity > 1 ? `${item.quantity}x ` : ''}
+                        {item.title}
+                      </Text>
+                      {itemMsg && (status === 'failed' || status === 'skipped') ? (
+                        <Text style={styles.detailSubError} numberOfLines={1}>
+                          {itemMsg}
+                        </Text>
+                      ) : null}
+                    </View>
                   </View>
                 );
               })}
@@ -811,10 +819,17 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingVertical: 3,
   },
-  detailTitle: {
+  detailTextWrap: {
     flex: 1,
+  },
+  detailTitle: {
     fontSize: 12,
     color: colors.textSecondary,
+  },
+  detailSubError: {
+    fontSize: 10,
+    color: colors.danger,
+    fontWeight: '600',
   },
   pauseBanner: {
     backgroundColor: colors.warningSoft,

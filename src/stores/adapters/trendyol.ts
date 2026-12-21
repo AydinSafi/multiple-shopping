@@ -477,10 +477,18 @@ export const trendyolAdapter: StoreAdapter = {
         }
 
         if (!btn) {
+          var oosText = __norm((document.body && document.body.innerText) || '');
+          var isOutOfStock =
+            oosText.indexOf('tükendi') >= 0 ||
+            oosText.indexOf('gelince haber ver') >= 0 ||
+            oosText.indexOf('stokta yok') >= 0 ||
+            oosText.indexOf('satışta değil') >= 0;
           __post({
             type: 'add_to_cart_result',
             success: false,
-            message: '"Sepete Ekle" butonu bulunamadı. Ürün stokta olmayabilir.'
+            message: isOutOfStock
+              ? 'Ürün tükenmiş (stokta yok)'
+              : '"Sepete Ekle" butonu bulunamadı.'
           });
           return;
         }
@@ -682,16 +690,39 @@ export const trendyolAdapter: StoreAdapter = {
                 ? root.variants
                 : [];
 
+          if (root && root.inStock === false) {
+            __post({
+              type: 'add_to_cart_result',
+              success: false,
+              message: 'Ürün tükenmiş (stokta yok)'
+            });
+            return;
+          }
+
           var matchedVariant = null;
+          var matchedOutOfStock = false;
           if (desiredVariant && variants.length > 0) {
             for (var i = 0; i < variants.length; i++) {
               var v = variants[i];
               var vVal = __norm((v && (v.value || v.beautifiedValue || v.attributeValue || v.name)) || '');
-              if (vVal && (vVal === desiredVariant || desiredVariant.indexOf(vVal) >= 0) && v.inStock !== false) {
-                matchedVariant = v;
-                break;
+              if (vVal && (vVal === desiredVariant || desiredVariant.indexOf(vVal) >= 0)) {
+                if (v.inStock === false) {
+                  matchedOutOfStock = true;
+                } else {
+                  matchedVariant = v;
+                  break;
+                }
               }
             }
+          }
+
+          if (!matchedVariant && matchedOutOfStock) {
+            __post({
+              type: 'add_to_cart_result',
+              success: false,
+              message: 'Seçili beden/varyant tükenmiş (' + seed.variantLabel + ')'
+            });
+            return;
           }
 
           var resolvedMerchant = isFinite(merchantId) && merchantId > 0

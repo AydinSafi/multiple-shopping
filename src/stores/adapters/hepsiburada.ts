@@ -358,10 +358,18 @@ export const hepsiburadaAdapter: StoreAdapter = {
         }
 
         if (!btn) {
+          var oosText = __norm((document.body && document.body.innerText) || '');
+          var isOutOfStock =
+            oosText.indexOf('tükendi') >= 0 ||
+            oosText.indexOf('stokta yok') >= 0 ||
+            oosText.indexOf('gelince haber ver') >= 0 ||
+            oosText.indexOf('temin edilememektedir') >= 0;
           __post({
             type: 'add_to_cart_result',
             success: false,
-            message: '"Sepete Ekle" butonu bulunamadı. Ürün stokta olmayabilir.'
+            message: isOutOfStock
+              ? 'Ürün tükenmiş (stokta yok)'
+              : '"Sepete Ekle" butonu bulunamadı.'
           });
           return;
         }
