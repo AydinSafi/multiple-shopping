@@ -35,34 +35,67 @@ const extraProps = [
 ].join('\n');
 fs.appendFileSync(propsPath, extraProps, 'utf8');
 
+function findBlock(source, keyword) {
+  const match = new RegExp(`\\b${keyword}\\s*\\{`).exec(source);
+  if (!match) return null;
+  const openIndex = match.index + match[0].length - 1;
+  let depth = 0;
+  for (let i = openIndex; i < source.length; i++) {
+    const ch = source[i];
+    if (ch === '{') depth++;
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0) {
+        return { start: match.index, openIndex, endIndex: i };
+      }
+    }
+  }
+  return null;
+}
+
 const gradlePath = 'android/app/build.gradle';
 let gradle = fs.readFileSync(gradlePath, 'utf8');
 
-if (!/signingConfigs\s*\{[\s\S]*?\brelease\s*\{/.test(gradle)) {
-  const releaseSigningBlock = `
-        release {
+const signingBlock = findBlock(gradle, 'signingConfigs');
+if (!signingBlock) {
+  throw new Error('Could not find signingConfigs block in android/app/build.gradle');
+}
+
+const signingBody = gradle.slice(signingBlock.openIndex + 1, signingBlock.endIndex);
+if (!/\brelease\s*\{/.test(signingBody)) {
+  const releaseSigningBlock = `        release {
             if (project.hasProperty("SEPETLERIM_UPLOAD_STORE_FILE")) {
                 storeFile file(SEPETLERIM_UPLOAD_STORE_FILE)
                 storePassword SEPETLERIM_UPLOAD_STORE_PASSWORD
                 keyAlias SEPETLERIM_UPLOAD_KEY_ALIAS
                 keyPassword SEPETLERIM_UPLOAD_KEY_PASSWORD
             }
-        }`;
-  const updatedSigning = gradle.replace(
-    /(signingConfigs\s*\{\s*debug\s*\{[\s\S]*?\n\s*\})/,
-    `$1${releaseSigningBlock}`
-  );
-  if (updatedSigning === gradle) {
-    throw new Error('Could not patch signingConfigs in android/app/build.gradle');
-  }
-  gradle = updatedSigning;
+        }
+    `;
+  gradle =
+    gradle.slice(0, signingBlock.endIndex) +
+    releaseSigningBlock +
+    gradle.slice(signingBlock.endIndex);
 }
 
-const releaseBuildTypeRe =
-  /(buildTypes\s*\{[\s\S]*?\brelease\s*\{[\s\S]*?)signingConfig\s+signingConfigs\.debug/;
-if (!releaseBuildTypeRe.test(gradle)) {
+const buildTypesBlock = findBlock(gradle, 'buildTypes');
+if (!buildTypesBlock) {
+  throw new Error('Could not find buildTypes block in android/app/build.gradle');
+}
+const buildTypesBody = gradle.slice(buildTypesBlock.openIndex + 1, buildTypesBlock.endIndex);
+const releaseBuildTypeRe = /(\brelease\s*\{[\s\S]*?)signingConfig\s+signingConfigs\.debug/;
+if (releaseBuildTypeRe.test(buildTypesBody)) {
+  const updatedBuildTypesBody = buildTypesBody.replace(
+    releaseBuildTypeRe,
+    '$1signingConfig signingConfigs.release'
+  );
+  gradle =
+    gradle.slice(0, buildTypesBlock.openIndex + 1) +
+    updatedBuildTypesBody +
+    gradle.slice(buildTypesBlock.endIndex);
+} else if (!/\brelease\s*\{[\s\S]*?signingConfig\s+signingConfigs\.release/.test(buildTypesBody)) {
   throw new Error('Could not patch buildTypes.release.signingConfig in android/app/build.gradle');
 }
-gradle = gradle.replace(releaseBuildTypeRe, '$1signingConfig signingConfigs.release');
+
 fs.writeFileSync(gradlePath, gradle, 'utf8');
 console.log('Android release signing configured successfully.');
