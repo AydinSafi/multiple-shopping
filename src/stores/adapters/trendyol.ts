@@ -12,31 +12,51 @@ function safeHostname(url: string): string {
   }
 }
 
-export const trendyolAdapter: StoreAdapter = {
-  meta: {
-    id: 'trendyol',
-    displayName: 'Trendyol',
-    shortName: 'TY',
-    brandColor: colors.trendyol,
-    brandBg: colors.trendyolSoft,
-    homeUrl: 'https://www.trendyol.com',
-    loginUrl: 'https://www.trendyol.com/giris',
-    cartUrl: 'https://www.trendyol.com/sepetim',
-    appDeepLinkUrl: 'https://www.trendyol.com/sepetim',
-    appSchemeUrl: 'ty://sepet',
-  },
+interface TrendyolFamilyOptions {
+  id: 'trendyol' | 'trendyolmilla';
+  displayName: string;
+  shortName: string;
+  brandColor: string;
+  brandBg: string;
+  domain: string;
+  homeUrl: string;
+  loginUrl: string;
+  cartUrl: string;
+  appDeepLinkUrl: string;
+  appSchemeUrl: string;
+  channelId: number;
+}
 
-  isCartPageUrl(url: string): boolean {
+function createTrendyolFamilyAdapter(options: TrendyolFamilyOptions): StoreAdapter {
+  const { id, domain, channelId } = options;
+  const matchesDomain = (url: string): boolean => {
     const host = safeHostname(url);
-    if (!host.includes('trendyol.com')) return false;
-    return /\/sepet(?:im)?(?:[/?#]|$)/i.test(url);
-  },
+    return host === domain || host.endsWith(`.${domain}`);
+  };
 
-  isProductPageUrl(url: string): boolean {
-    const host = safeHostname(url);
-    if (!host.includes('trendyol.com')) return false;
-    return /-p-\d+/i.test(url);
-  },
+  return {
+    meta: {
+      id,
+      displayName: options.displayName,
+      shortName: options.shortName,
+      brandColor: options.brandColor,
+      brandBg: options.brandBg,
+      homeUrl: options.homeUrl,
+      loginUrl: options.loginUrl,
+      cartUrl: options.cartUrl,
+      appDeepLinkUrl: options.appDeepLinkUrl,
+      appSchemeUrl: options.appSchemeUrl,
+    },
+
+    isCartPageUrl(url: string): boolean {
+      if (!matchesDomain(url)) return false;
+      return /\/sepet(?:im)?(?:[/?#]|$)/i.test(url);
+    },
+
+    isProductPageUrl(url: string): boolean {
+      if (!matchesDomain(url)) return false;
+      return /-p-\d+/i.test(url);
+    },
 
   isLoginOrAuthUrl(url: string): boolean {
     return /\/(?:giris|login|uye-ol|hesabim\/giris)/i.test(url);
@@ -87,7 +107,7 @@ export const trendyolAdapter: StoreAdapter = {
   },
 
   buildReadCartScript(): string {
-    const cfg = getStoreSelectorConfig('trendyol');
+    const cfg = getStoreSelectorConfig(id);
     const basketApiUrl = JSON.stringify(cfg.basketItemsApiUrl ?? '');
     return wrapInjectedScript(
       'read_cart',
@@ -354,7 +374,7 @@ export const trendyolAdapter: StoreAdapter = {
         title = (h1 && h1.innerText && h1.innerText.trim()) || (ogTitle && ogTitle.content) || document.title;
       }
       if (title) {
-        title = title.replace(/\\s*[-|]\\s*Trendyol.*$/i, '').replace(/\\s+/g, ' ').trim();
+        title = title.replace(/\\s*[-|]\\s*(?:TrendyolMilla|Trendyol).*$/i, '').replace(/\\s+/g, ' ').trim();
       }
       if (!imageUrl) {
         var ogImg = document.querySelector('meta[property="og:image"]');
@@ -391,7 +411,7 @@ export const trendyolAdapter: StoreAdapter = {
   },
 
   buildClearCartStepScript(): string {
-    const cfg = getStoreSelectorConfig('trendyol');
+    const cfg = getStoreSelectorConfig(id);
     const basketApiUrl = JSON.stringify(cfg.basketItemsApiUrl ?? '');
     const deleteApiBaseUrl = JSON.stringify((cfg.deleteItemApiBaseUrl ?? '').replace(/\/+$/, ''));
     const cartRowQuery = JSON.stringify(cfg.cartRowSelectors.join(', '));
@@ -535,7 +555,7 @@ export const trendyolAdapter: StoreAdapter = {
           }
           return Promise.all(
             ids.map(function (itemKey) {
-              return fetch(apiDeleteBase + '/' + encodeURIComponent(itemKey) + '?channelId=1', {
+              return fetch(apiDeleteBase + '/' + encodeURIComponent(itemKey) + '?channelId=${channelId}', {
                 method: 'DELETE',
                 credentials: 'include',
                 headers: {
@@ -564,7 +584,7 @@ export const trendyolAdapter: StoreAdapter = {
     const variantTarget = JSON.stringify((item.variantLabel ?? '').trim());
     const expectedMerchantId = JSON.stringify((item.merchantId ?? '').trim());
     const allowDifferentMerchant = JSON.stringify(Boolean(item.allowDifferentMerchant));
-    const addSelectorsJson = JSON.stringify(getStoreSelectorConfig('trendyol').addToCartSelectors);
+    const addSelectorsJson = JSON.stringify(getStoreSelectorConfig(id).addToCartSelectors);
     return wrapInjectedScript(
       'add_to_cart',
       `
@@ -709,7 +729,7 @@ export const trendyolAdapter: StoreAdapter = {
   },
 
   buildFastAddToCartScript(item: CartItem): string {
-    const cfg = getStoreSelectorConfig('trendyol');
+    const cfg = getStoreSelectorConfig(id);
     const addItemApiUrl = JSON.stringify(cfg.addItemApiUrl ?? '');
     const productDetailApiUrl = JSON.stringify(cfg.productDetailApiUrl ?? '');
     const defaultCampaignId = JSON.stringify(cfg.defaultCampaignId ?? 61);
@@ -836,7 +856,7 @@ export const trendyolAdapter: StoreAdapter = {
       }
 
       var itemNumMatch = urlStr.match(/[?&]itemNumber=(\\d+)/i);
-      var query = '?contentId=' + contentId + (itemNumMatch ? '&itemNumber=' + itemNumMatch[1] : '') + '&channelId=1';
+      var query = '?contentId=' + contentId + (itemNumMatch ? '&itemNumber=' + itemNumMatch[1] : '') + '&channelId=${channelId}';
       fetch(detailUrl + query, {
         method: 'GET',
         credentials: 'include',
@@ -979,7 +999,7 @@ export const trendyolAdapter: StoreAdapter = {
             (!winner || String(winner.itemNumber) !== String(matchedVariant.itemNumber))
           ) {
             return fetch(
-              detailUrl + '?contentId=' + contentId + '&itemNumber=' + matchedVariant.itemNumber + '&channelId=1',
+              detailUrl + '?contentId=' + contentId + '&itemNumber=' + matchedVariant.itemNumber + '&channelId=${channelId}',
               { method: 'GET', credentials: 'include', headers: { Accept: 'application/json' } }
             )
               .then(function (r2) { return r2.ok ? r2.json() : null; })
@@ -1015,6 +1035,37 @@ export const trendyolAdapter: StoreAdapter = {
   },
 
   buildCleanUiScript(): string {
-    return buildHideAppPromoScript('trendyol', getStoreSelectorConfig('trendyol').promoHideSelectors);
+    return buildHideAppPromoScript(id, getStoreSelectorConfig(id).promoHideSelectors);
   },
-};
+  };
+}
+
+export const trendyolAdapter: StoreAdapter = createTrendyolFamilyAdapter({
+  id: 'trendyol',
+  displayName: 'Trendyol',
+  shortName: 'TY',
+  brandColor: colors.trendyol,
+  brandBg: colors.trendyolSoft,
+  domain: 'trendyol.com',
+  homeUrl: 'https://www.trendyol.com',
+  loginUrl: 'https://www.trendyol.com/giris',
+  cartUrl: 'https://www.trendyol.com/sepetim',
+  appDeepLinkUrl: 'https://www.trendyol.com/sepetim',
+  appSchemeUrl: 'ty://sepet',
+  channelId: 1,
+});
+
+export const trendyolMillaAdapter: StoreAdapter = createTrendyolFamilyAdapter({
+  id: 'trendyolmilla',
+  displayName: 'TrendyolMilla',
+  shortName: 'TM',
+  brandColor: colors.trendyolmilla,
+  brandBg: colors.trendyolmillaSoft,
+  domain: 'trendyol-milla.com',
+  homeUrl: 'https://www.trendyol-milla.com',
+  loginUrl: 'https://www.trendyol-milla.com/giris',
+  cartUrl: 'https://www.trendyol-milla.com/sepetim',
+  appDeepLinkUrl: 'https://www.trendyol-milla.com/sepetim',
+  appSchemeUrl: 'trendyolmilla://sepet',
+  channelId: 8,
+});

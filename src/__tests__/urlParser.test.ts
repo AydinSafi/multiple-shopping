@@ -50,6 +50,22 @@ describe('parseProductUrl', () => {
     expect(parsed?.derivedTitle).toBe('Erkek Kosu Ayakkabi');
   });
 
+  it('parses TrendyolMilla product URLs and preserves merchantId, boutiqueId, and itemNumber', () => {
+    const parsed = parseProductUrl(
+      'https://www.trendyol-milla.com/trendyolmilla/siyah-midi-elbise-p-99887766?merchantId=968&boutiqueId=61&itemNumber=445566&utm_medium=share'
+    );
+    expect(parsed).not.toBeNull();
+    expect(parsed?.store).toBe('trendyolmilla');
+    expect(parsed?.productId).toBe('99887766');
+    expect(parsed?.merchantId).toBe('968');
+    expect(parsed?.isShortLink).toBe(false);
+    expect(parsed?.normalizedUrl).toContain('merchantId=968');
+    expect(parsed?.normalizedUrl).toContain('boutiqueId=61');
+    expect(parsed?.normalizedUrl).toContain('itemNumber=445566');
+    expect(parsed?.normalizedUrl).not.toContain('utm_medium');
+    expect(parsed?.derivedTitle).toBe('Siyah Midi Elbise');
+  });
+
   it('parses Trendyol short links (ty.gl)', () => {
     const parsed = parseProductUrl('Bunu alalım: https://ty.gl/xyz987');
     expect(parsed?.store).toBe('trendyol');

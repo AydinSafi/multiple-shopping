@@ -3,12 +3,13 @@ import { amazonAdapter } from '../stores/adapters/amazon';
 import { createGenericStoreAdapter } from '../stores/adapters/generic';
 import { gratisAdapter } from '../stores/adapters/gratis';
 import { hepsiburadaAdapter } from '../stores/adapters/hepsiburada';
-import { trendyolAdapter } from '../stores/adapters/trendyol';
+import { trendyolAdapter, trendyolMillaAdapter } from '../stores/adapters/trendyol';
 import { watsonsAdapter } from '../stores/adapters/watsons';
 import type { CartItem } from '../types/cart';
 
 const ALL_ADAPTERS = [
   trendyolAdapter,
+  trendyolMillaAdapter,
   hepsiburadaAdapter,
   gratisAdapter,
   watsonsAdapter,
@@ -115,6 +116,12 @@ describe('store adapters injected JS scripts', () => {
     expect(amazonAdapter.isProductPageUrl('https://www.amazon.com.tr/gp/product/B0CHWRXH8B')).toBe(true);
     expect(amazonAdapter.isLoginOrAuthUrl('https://www.amazon.com.tr/ap/signin')).toBe(true);
     expect(amazonAdapter.isCartPageUrl('https://www.amazon.com/gp/cart/view.html')).toBe(false);
+
+    expect(trendyolMillaAdapter.isCartPageUrl('https://www.trendyol-milla.com/sepetim')).toBe(true);
+    expect(trendyolMillaAdapter.isProductPageUrl('https://www.trendyol-milla.com/trendyolmilla/elbise-p-987654')).toBe(true);
+    expect(trendyolMillaAdapter.isLoginOrAuthUrl('https://www.trendyol-milla.com/giris')).toBe(true);
+    expect(trendyolMillaAdapter.isCartPageUrl('https://www.trendyol.com/sepetim')).toBe(false);
+    expect(trendyolAdapter.isCartPageUrl('https://www.trendyol-milla.com/sepetim')).toBe(false);
   });
 
   it('scopes Amazon TR cart reading and clearing strictly to #sc-active-cart', () => {

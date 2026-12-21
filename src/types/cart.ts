@@ -1,5 +1,6 @@
 export const BUILTIN_STORE_IDS = [
   'trendyol',
+  'trendyolmilla',
   'hepsiburada',
   'gratis',
   'watsons',

@@ -115,6 +115,44 @@ describe('priceChecker', () => {
     });
   });
 
+  it('parses TrendyolMilla live JSON price and stock with channelId=8', async () => {
+    const fetchMock = vi.fn(async (url: RequestInfo | URL) => {
+      const urlStr = String(url);
+      expect(urlStr).toContain('apigw.trendyol-milla.com');
+      expect(urlStr).toContain('contentId=554433');
+      expect(urlStr).toContain('channelId=8');
+      return jsonResponse({
+        result: {
+          inStock: true,
+          merchantListing: {
+            merchant: { id: 968, name: 'TRENDYOLMİLLA' },
+            winnerVariant: {
+              inStock: true,
+              price: {
+                sellingPrice: { value: 649.9, text: '649,90 TL' },
+              },
+            },
+          },
+        },
+      });
+    }) as unknown as typeof fetch;
+
+    const item = makeItem({
+      store: 'trendyolmilla',
+      productId: '554433',
+      productUrl: 'https://www.trendyol-milla.com/trendyolmilla/elbise-p-554433',
+    });
+    const res = await fetchItemLivePrice(item, { fetchImpl: fetchMock });
+
+    expect(res).toEqual({
+      priceValue: 649.9,
+      priceText: '649,90 TL',
+      inStock: true,
+      merchantId: '968',
+      merchantName: 'TRENDYOLMİLLA',
+    });
+  });
+
   it('parses Watsons JSON price and outOfStock status', async () => {
     const fetchMock = vi.fn(async (url: RequestInfo | URL) => {
       expect(String(url)).toBe(

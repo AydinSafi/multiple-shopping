@@ -4,6 +4,11 @@ import type { ExtractedCartItem, ParsedProductUrl } from './types';
 
 const TRENDYOL_HOSTS = ['trendyol.com', 'www.trendyol.com', 'm.trendyol.com'];
 const TRENDYOL_SHORT_HOSTS = ['ty.gl'];
+const TRENDYOLMILLA_HOSTS = [
+  'trendyol-milla.com',
+  'www.trendyol-milla.com',
+  'm.trendyol-milla.com',
+];
 const HEPSIBURADA_HOSTS = ['hepsiburada.com', 'www.hepsiburada.com', 'm.hepsiburada.com'];
 const HEPSIBURADA_SHORT_HOSTS = ['app.hb.biz', 'hb.biz'];
 const GRATIS_HOSTS = ['gratis.com', 'www.gratis.com', 'm.gratis.com'];
@@ -46,6 +51,9 @@ function detectStoreByHost(hostname: string): { store: StoreId; isShortLink: boo
   }
   if (TRENDYOL_HOSTS.includes(host) || host.endsWith('.trendyol.com')) {
     return { store: 'trendyol', isShortLink: false };
+  }
+  if (TRENDYOLMILLA_HOSTS.includes(host) || host.endsWith('.trendyol-milla.com')) {
+    return { store: 'trendyolmilla', isShortLink: false };
   }
   if (HEPSIBURADA_SHORT_HOSTS.includes(host) || host.endsWith('.hb.biz')) {
     return { store: 'hepsiburada', isShortLink: true };
@@ -151,17 +159,19 @@ export function parseProductUrl(rawInput: string): ParsedProductUrl | null {
   let derivedTitle =
     store === 'trendyol'
       ? 'Trendyol Ürünü'
-      : store === 'hepsiburada'
-        ? 'Hepsiburada Ürünü'
-        : store === 'gratis'
-          ? 'Gratis Ürünü'
-          : store === 'watsons'
-            ? 'Watsons Ürünü'
-            : store === 'amazon'
-              ? 'Amazon TR Ürünü'
-              : `${dynamicDef?.displayName ?? store} Ürünü`;
+      : store === 'trendyolmilla'
+        ? 'TrendyolMilla Ürünü'
+        : store === 'hepsiburada'
+          ? 'Hepsiburada Ürünü'
+          : store === 'gratis'
+            ? 'Gratis Ürünü'
+            : store === 'watsons'
+              ? 'Watsons Ürünü'
+              : store === 'amazon'
+                ? 'Amazon TR Ürünü'
+                : `${dynamicDef?.displayName ?? store} Ürünü`;
 
-  if (store === 'trendyol') {
+  if (store === 'trendyol' || store === 'trendyolmilla') {
     const match = url.pathname.match(/-p-(\d+)/i);
     productId = match ? match[1] : null;
     merchantId = url.searchParams.get('merchantId');
@@ -169,7 +179,10 @@ export function parseProductUrl(rawInput: string): ParsedProductUrl | null {
       const segment = getLastMeaningfulSegment(url.pathname);
       derivedTitle = humanizeSlug(segment);
     } else if (isShortLink) {
-      derivedTitle = 'Trendyol Ürünü (Kısa Link)';
+      derivedTitle =
+        store === 'trendyolmilla'
+          ? 'TrendyolMilla Ürünü (Kısa Link)'
+          : 'Trendyol Ürünü (Kısa Link)';
     }
   } else if (store === 'hepsiburada') {
     const match = url.pathname.match(/-(?:p|pm)-([A-Za-z0-9]+)/i);
@@ -243,7 +256,7 @@ export function parseProductUrl(rawInput: string): ParsedProductUrl | null {
   const normalized = new URL(url.toString());
   normalized.hash = '';
   const allowedParams =
-    store === 'trendyol'
+    store === 'trendyol' || store === 'trendyolmilla'
       ? ['merchantId', 'boutiqueId', 'itemNumber', 'filterOverPriceListings']
       : store === 'hepsiburada'
         ? ['magaza', 'ozellik']
@@ -394,12 +407,12 @@ export async function fetchProductMetadata(
     const title =
       sanitizeExtractedTitle(jsonLd.title) ??
       sanitizeExtractedTitle(
-        ogTitle?.replace(/\s*[-|:]\s*(Trendyol|Hepsiburada|Gratis|Watsons|Amazon(?:\.com\.tr)?).*$/i, '').trim()
+        ogTitle?.replace(/\s*[-|:]\s*(TrendyolMilla|Trendyol|Hepsiburada|Gratis|Watsons|Amazon(?:\.com\.tr)?).*$/i, '').trim()
       ) ??
       sanitizeExtractedTitle(
         titleTagMatch
           ? decodeHtmlEntities(titleTagMatch[1])
-              .replace(/\s*[-|:]\s*(Trendyol|Hepsiburada|Gratis|Watsons|Amazon(?:\.com\.tr)?).*$/i, '')
+              .replace(/\s*[-|:]\s*(TrendyolMilla|Trendyol|Hepsiburada|Gratis|Watsons|Amazon(?:\.com\.tr)?).*$/i, '')
               .trim()
           : undefined
       ) ??

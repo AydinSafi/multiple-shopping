@@ -89,18 +89,20 @@ function extractQueryParam(url: string, key: string): string | null {
 async function fetchTrendyolLivePrice(
   item: CartItem,
   timeoutMs: number,
-  fetchFn: typeof fetch
+  fetchFn: typeof fetch,
+  storeId: 'trendyol' | 'trendyolmilla' = 'trendyol',
+  channelId = 1
 ): Promise<ItemLivePriceResult | null> {
   const productId = item.productId || item.productUrl.match(/-p-(\d+)/i)?.[1] || null;
   if (!productId) return null;
 
-  const baseUrl = getStoreSelectorConfig('trendyol').productDetailApiUrl;
+  const baseUrl = getStoreSelectorConfig(storeId).productDetailApiUrl;
   if (!baseUrl) return null;
 
   const itemNumber = extractQueryParam(item.productUrl, 'itemNumber');
   const query = `contentId=${encodeURIComponent(productId)}${
     itemNumber ? `&itemNumber=${encodeURIComponent(itemNumber)}` : ''
-  }&channelId=1`;
+  }&channelId=${channelId}`;
   const url = `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}${query}`;
 
   const controller = new AbortController();
@@ -321,7 +323,11 @@ export async function fetchItemLivePrice(
 
   try {
     if (item.store === 'trendyol') {
-      return await fetchTrendyolLivePrice(item, timeoutMs, fetchFn);
+      return await fetchTrendyolLivePrice(item, timeoutMs, fetchFn, 'trendyol', 1);
+    }
+
+    if (item.store === 'trendyolmilla') {
+      return await fetchTrendyolLivePrice(item, timeoutMs, fetchFn, 'trendyolmilla', 8);
     }
 
     if (item.store === 'watsons') {

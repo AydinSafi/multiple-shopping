@@ -221,4 +221,27 @@ describe('remoteConfig', () => {
     expect(parsed?.stores.amazon.basketItemsApiUrl).toBe('https://www.amazon.com.tr/gp/cart/api');
     expect(parsed?.stores.amazon.addItemApiUrl).toBeNull();
   });
+
+  it('allowlists TrendyolMilla domain (trendyol-milla.com) and rejects non-milla hosts', () => {
+    const parsed = parseRemoteAdaptersConfig({
+      schemaVersion: 1,
+      version: '2026.12.21-milla',
+      updatedAt: '2026-12-21T23:30:00Z',
+      stores: {
+        trendyolmilla: {
+          basketItemsApiUrl:
+            'https://apigw.trendyol-milla.com/discovery-sfint-checkout-service/api/sd-basket/v1/basket/items?channelId=8',
+          addItemApiUrl: 'https://evil.example.com/milla-steal',
+        },
+      },
+    });
+
+    expect(parsed).not.toBeNull();
+    expect(parsed?.stores.trendyolmilla.basketItemsApiUrl).toBe(
+      'https://apigw.trendyol-milla.com/discovery-sfint-checkout-service/api/sd-basket/v1/basket/items?channelId=8'
+    );
+    expect(parsed?.stores.trendyolmilla.addItemApiUrl).toBe(
+      BUILTIN_ADAPTERS_CONFIG.stores.trendyolmilla.addItemApiUrl
+    );
+  });
 });

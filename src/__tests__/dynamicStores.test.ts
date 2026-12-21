@@ -85,9 +85,9 @@ describe('dynamic stores engine', () => {
     expect(status.source).toBe('remote');
     expect(notifications).toBeGreaterThanOrEqual(1);
 
-    // Appears in getStoreList() alongside all 5 built-in stores
+    // Appears in getStoreList() alongside all 6 built-in stores
     const list = getStoreList();
-    expect(list.length).toBe(6);
+    expect(list.length).toBe(7);
     expect(list.some((s) => s.id === 'migros' && s.displayName === 'Migros')).toBe(true);
     expect(getDynamicStoreConfigs().map((d) => d.id)).toEqual(['migros']);
     expect(getDynamicStoreConfig('migros')?.brandColor).toBe('#FF7900');

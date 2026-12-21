@@ -20,6 +20,8 @@ export const colors = {
   infoSoft: '#EBF2FE',
   trendyol: '#F27A1A',
   trendyolSoft: '#FDF3EA',
+  trendyolmilla: '#BE123C',
+  trendyolmillaSoft: '#FFF1F2',
   hepsiburada: '#FF6000',
   hepsiburadaSoft: '#FDF1E8',
   gratis: '#7B2D8E',

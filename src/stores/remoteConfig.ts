@@ -64,6 +64,57 @@ const CACHE_KEY = '@multipleshopping/remote_adapter_config_v1';
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 const FETCH_TIMEOUT_MS = 3500;
 
+const TRENDYOL_SHARED_SELECTORS = {
+  defaultCampaignId: 61,
+  addItemPayloadFields: {
+    contentId: 'contentId',
+    campaignId: 'campaignId',
+    listingId: 'listingId',
+    merchantId: 'merchantId',
+    quantity: 'quantity',
+  },
+  addItemExtraHeaders: {
+    'x-web-req-source': 'StorefrontProductGateway',
+  },
+  cartRowSelectors: [
+    '.product-details-container',
+    '[class*="pb-basket-item"]',
+    '[class*="basket-item-wrapper"]',
+  ],
+  removeButtonSelectors: [
+    'button[aria-label*="Sil" i]',
+    'button[class*="trash" i]',
+    'button[class*="delete" i]',
+    'button[class*="remove" i]',
+    'button[data-testid*="delete" i]',
+    'button[data-testid*="remove" i]',
+    '[class*="trash-icon" i]',
+    '[class*="delete-icon" i]',
+    '[class*="remove-item" i]',
+    '.i-trash',
+    '[aria-label*="Sil" i]',
+    '[data-testid*="trash" i]',
+  ],
+  addToCartSelectors: [
+    'button.add-to-basket',
+    '[data-testid="add-to-cart-button"]',
+    'button[class*="add-to-basket"]',
+  ],
+  promoHideSelectors: [
+    '[class*="app-banner"]',
+    '[class*="smart-banner"]',
+    '[class*="smartbanner"]',
+    '[class*="download-app"]',
+    '[class*="open-in-app"]',
+    '[id*="app-banner"]',
+    '[id*="smart-banner"]',
+    '[data-testid*="app-banner"]',
+    '[class*="mobile-app-popup"]',
+    '[class*="app-install"]',
+    '[class*="banner-app"]',
+  ],
+};
+
 export const BUILTIN_ADAPTERS_CONFIG: RemoteAdaptersConfig = {
   schemaVersion: 1,
   version: 'builtin-1',
@@ -78,54 +129,18 @@ export const BUILTIN_ADAPTERS_CONFIG: RemoteAdaptersConfig = {
         'https://apigw.trendyol.com/discovery-sfint-checkout-service/api/sd-basket/v1/basket/items?language=tr&storefrontId=1&countryCode=TR&channelId=1',
       productDetailApiUrl:
         'https://apigw.trendyol.com/discovery-storefront-trproductgw-service/api/product-detail/content',
-      defaultCampaignId: 61,
-      addItemPayloadFields: {
-        contentId: 'contentId',
-        campaignId: 'campaignId',
-        listingId: 'listingId',
-        merchantId: 'merchantId',
-        quantity: 'quantity',
-      },
-      addItemExtraHeaders: {
-        'x-web-req-source': 'StorefrontProductGateway',
-      },
-      cartRowSelectors: [
-        '.product-details-container',
-        '[class*="pb-basket-item"]',
-        '[class*="basket-item-wrapper"]',
-      ],
-      removeButtonSelectors: [
-        'button[aria-label*="Sil" i]',
-        'button[class*="trash" i]',
-        'button[class*="delete" i]',
-        'button[class*="remove" i]',
-        'button[data-testid*="delete" i]',
-        'button[data-testid*="remove" i]',
-        '[class*="trash-icon" i]',
-        '[class*="delete-icon" i]',
-        '[class*="remove-item" i]',
-        '.i-trash',
-        '[aria-label*="Sil" i]',
-        '[data-testid*="trash" i]',
-      ],
-      addToCartSelectors: [
-        'button.add-to-basket',
-        '[data-testid="add-to-cart-button"]',
-        'button[class*="add-to-basket"]',
-      ],
-      promoHideSelectors: [
-        '[class*="app-banner"]',
-        '[class*="smart-banner"]',
-        '[class*="smartbanner"]',
-        '[class*="download-app"]',
-        '[class*="open-in-app"]',
-        '[id*="app-banner"]',
-        '[id*="smart-banner"]',
-        '[data-testid*="app-banner"]',
-        '[class*="mobile-app-popup"]',
-        '[class*="app-install"]',
-        '[class*="banner-app"]',
-      ],
+      ...TRENDYOL_SHARED_SELECTORS,
+    },
+    trendyolmilla: {
+      basketItemsApiUrl:
+        'https://apigw.trendyol-milla.com/discovery-sfint-checkout-service/api/sd-basket/v1/basket/items?channelId=8',
+      deleteItemApiBaseUrl:
+        'https://apigw.trendyol-milla.com/discovery-sfint-checkout-service/api/sd-basket/v1/basket/items',
+      addItemApiUrl:
+        'https://apigw.trendyol-milla.com/discovery-sfint-checkout-service/api/sd-basket/v1/basket/items?language=tr&storefrontId=1&countryCode=TR&channelId=8',
+      productDetailApiUrl:
+        'https://apigw.trendyol-milla.com/discovery-storefront-trproductgw-service/api/product-detail/content',
+      ...TRENDYOL_SHARED_SELECTORS,
     },
     hepsiburada: {
       basketItemsApiUrl: 'https://checkout.hepsiburada.com/web/api/v1/basket/all',
@@ -336,6 +351,7 @@ function sanitizeSelectorList(raw: unknown, fallback: string[]): string[] {
 
 const ALLOWED_API_HOST_SUFFIXES: Record<BuiltinStoreId, string[]> = {
   trendyol: ['trendyol.com'],
+  trendyolmilla: ['trendyol-milla.com'],
   hepsiburada: ['hepsiburada.com'],
   gratis: ['gratis.com', 'gratis.retter.io'],
   watsons: ['watsons.com.tr'],
@@ -629,6 +645,11 @@ export function parseRemoteAdaptersConfig(raw: unknown): RemoteAdaptersConfig | 
         'trendyol',
         storesObj.trendyol,
         BUILTIN_ADAPTERS_CONFIG.stores.trendyol
+      ),
+      trendyolmilla: mergeStoreSelectors(
+        'trendyolmilla',
+        storesObj.trendyolmilla,
+        BUILTIN_ADAPTERS_CONFIG.stores.trendyolmilla
       ),
       hepsiburada: mergeStoreSelectors(
         'hepsiburada',

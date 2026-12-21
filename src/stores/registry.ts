@@ -5,7 +5,7 @@ import { amazonAdapter } from './adapters/amazon';
 import { createFallbackStoreAdapter, createGenericStoreAdapter } from './adapters/generic';
 import { gratisAdapter } from './adapters/gratis';
 import { hepsiburadaAdapter } from './adapters/hepsiburada';
-import { trendyolAdapter } from './adapters/trendyol';
+import { trendyolAdapter, trendyolMillaAdapter } from './adapters/trendyol';
 import { watsonsAdapter } from './adapters/watsons';
 import {
   getDynamicStoreConfig,
@@ -16,6 +16,7 @@ import type { StoreAdapter, StoreMetadata } from './types';
 
 export const BUILTIN_STORE_ADAPTERS: Record<BuiltinStoreId, StoreAdapter> = {
   trendyol: trendyolAdapter,
+  trendyolmilla: trendyolMillaAdapter,
   hepsiburada: hepsiburadaAdapter,
   gratis: gratisAdapter,
   watsons: watsonsAdapter,
@@ -36,6 +37,7 @@ export function getStoreList(): StoreMetadata[] {
     );
     cachedStoreList = [
       trendyolAdapter.meta,
+      trendyolMillaAdapter.meta,
       hepsiburadaAdapter.meta,
       gratisAdapter.meta,
       watsonsAdapter.meta,
