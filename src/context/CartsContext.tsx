@@ -60,6 +60,7 @@ interface CartsContextValue {
   ) => Promise<{ updatedCount: number; checkedCount: number }>;
   refreshingCartIds: Record<string, boolean>;
   updateSettings: (partial: Partial<AppSettings>) => Promise<AppSettings>;
+  toggleFavoriteStore: (storeId: StoreId) => Promise<AppSettings>;
   exportBackupJson: () => Promise<string>;
   importBackupJson: (raw: string) => Promise<{ importedCount: number }>;
   importSharedCart: (decoded: DecodedSharedCart, customName?: string) => Promise<SavedCart>;
@@ -75,7 +76,10 @@ const defaultRepository = new CartRepository(asyncStorageDriver);
 
 export function CartsProvider({ children }: { children: React.ReactNode }) {
   const [carts, setCarts] = useState<SavedCart[]>([]);
-  const [settings, setSettings] = useState<AppSettings>({ ...DEFAULT_APP_SETTINGS });
+  const [settings, setSettings] = useState<AppSettings>(() => ({
+    ...DEFAULT_APP_SETTINGS,
+    favoriteStores: [],
+  }));
   const [loading, setLoading] = useState(true);
   const [pendingSharedUrl, setPendingSharedUrl] = useState<string | null>(null);
   const [pendingSharedCart, setPendingSharedCart] = useState<DecodedSharedCart | null>(null);
@@ -285,6 +289,17 @@ export function CartsProvider({ children }: { children: React.ReactNode }) {
     return next;
   }, []);
 
+  const toggleFavoriteStore = useCallback(
+    async (storeId: StoreId) => {
+      const current = settings.favoriteStores;
+      const nextFavorites = current.includes(storeId)
+        ? current.filter((id) => id !== storeId)
+        : [...current, storeId];
+      return updateSettings({ favoriteStores: nextFavorites });
+    },
+    [settings.favoriteStores, updateSettings]
+  );
+
   const exportBackupJson = useCallback(() => defaultRepository.exportBackupJson(), []);
 
   const importBackupJson = useCallback(async (raw: string) => {
@@ -327,6 +342,7 @@ export function CartsProvider({ children }: { children: React.ReactNode }) {
       refreshCartPrices,
       refreshingCartIds,
       updateSettings,
+      toggleFavoriteStore,
       exportBackupJson,
       importBackupJson,
       importSharedCart,
@@ -356,6 +372,7 @@ export function CartsProvider({ children }: { children: React.ReactNode }) {
       refreshCartPrices,
       refreshingCartIds,
       updateSettings,
+      toggleFavoriteStore,
       exportBackupJson,
       importBackupJson,
       importSharedCart,

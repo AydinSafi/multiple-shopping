@@ -36,11 +36,12 @@ interface LoginModalState {
 export default function StoresScreen() {
   const insets = useSafeAreaInsets();
   const storeList = useStoreList();
-  const { carts } = useCarts();
+  const { carts, settings, toggleFavoriteStore } = useCarts();
 
   const [statuses, setStatuses] = useState<Record<string, ConnectionStatus>>(() =>
     Object.fromEntries(storeList.map((s) => [s.id, 'unknown']))
   );
+  const [showOtherStores, setShowOtherStores] = useState(false);
   const [fetchingStore, setFetchingStore] = useState<StoreId | null>(null);
   const [loginModal, setLoginModal] = useState<LoginModalState | null>(null);
   const [loginLoading, setLoginLoading] = useState(false);
@@ -97,6 +98,40 @@ export default function StoresScreen() {
     }
     return counts;
   }, [carts, storeList]);
+
+  const favoriteSet = useMemo(() => new Set(settings.favoriteStores), [settings.favoriteStores]);
+
+  const { activeStores, otherStores } = useMemo(() => {
+    const originalOrder = new Map<string, number>(storeList.map((s, idx) => [s.id, idx]));
+    const active: typeof storeList = [];
+    const other: typeof storeList = [];
+
+    for (const storeMeta of storeList) {
+      const id = storeMeta.id;
+      const isFavorite = favoriteSet.has(id);
+      const isConnected = statuses[id] === 'connected';
+      const savedCount = cartCounts[id] ?? 0;
+
+      if (isFavorite || isConnected || savedCount > 0) {
+        active.push(storeMeta);
+      } else {
+        other.push(storeMeta);
+      }
+    }
+
+    active.sort((a, b) => {
+      const favDiff = (favoriteSet.has(b.id) ? 1 : 0) - (favoriteSet.has(a.id) ? 1 : 0);
+      if (favDiff !== 0) return favDiff;
+      const connDiff =
+        (statuses[b.id] === 'connected' ? 1 : 0) - (statuses[a.id] === 'connected' ? 1 : 0);
+      if (connDiff !== 0) return connDiff;
+      const countDiff = (cartCounts[b.id] ?? 0) - (cartCounts[a.id] ?? 0);
+      if (countDiff !== 0) return countDiff;
+      return (originalOrder.get(a.id) ?? 0) - (originalOrder.get(b.id) ?? 0);
+    });
+
+    return { activeStores: active, otherStores: other };
+  }, [storeList, favoriteSet, statuses, cartCounts]);
 
   const stopBgFetch = () => {
     if (bgTimeoutRef.current) {
@@ -226,6 +261,139 @@ export default function StoresScreen() {
     [loginModal?.store, loginModal?.initialUrl]
   );
 
+  const renderStoreCard = (storeMeta: (typeof storeList)[number]) => {
+    const storeId = storeMeta.id;
+    const status = statuses[storeId] ?? 'unknown';
+    const isConnected = status === 'connected';
+    const isBusy = fetchingStore === storeId;
+    const savedCount = cartCounts[storeId] ?? 0;
+    const isFavorite = favoriteSet.has(storeId);
+
+    return (
+      <View key={storeId} style={styles.storeCard}>
+        <View style={styles.cardTop}>
+          <StoreIcon store={storeId} size={40} />
+          <View style={styles.cardMeta}>
+            <Text style={styles.storeName}>{storeMeta.displayName}</Text>
+            <Text style={styles.storeSub}>
+              {savedCount > 0 ? `${savedCount} kayıtlı sepet` : 'Henüz kayıtlı sepet yok'}
+            </Text>
+          </View>
+          <Pressable
+            style={styles.favBtn}
+            hitSlop={8}
+            onPress={() => void toggleFavoriteStore(storeId)}
+            accessibilityLabel={
+              isFavorite ? `${storeMeta.displayName} favorilerden çıkar` : `${storeMeta.displayName} favorilere ekle`
+            }
+          >
+            <Ionicons
+              name={isFavorite ? 'star' : 'star-outline'}
+              size={19}
+              color={isFavorite ? '#D97706' : colors.textMuted}
+            />
+          </Pressable>
+          <View
+            style={[
+              styles.statusPill,
+              isConnected ? styles.statusPillConnected : styles.statusPillIdle,
+            ]}
+          >
+            <View
+              style={[
+                styles.statusDot,
+                { backgroundColor: isConnected ? colors.success : colors.textMuted },
+              ]}
+            />
+            <Text
+              style={[
+                styles.statusText,
+                { color: isConnected ? colors.success : colors.textSecondary },
+              ]}
+            >
+              {isConnected ? 'Bağlı' : 'Bağlı Değil'}
+            </Text>
+          </View>
+        </View>
+
+        {isConnected ? (
+          <>
+            <Pressable
+              style={[styles.primaryBtn, isBusy && styles.btnDisabled]}
+              onPress={() => startSilentCartImport(storeId)}
+              disabled={fetchingStore !== null}
+            >
+              {isBusy ? (
+                <>
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <Text style={styles.primaryBtnText}>Sepet Okunuyor...</Text>
+                </>
+              ) : (
+                <>
+                  <Ionicons name="download-outline" size={18} color="#FFFFFF" />
+                  <Text style={styles.primaryBtnText}>Mevcut Sepeti Kaydet</Text>
+                </>
+              )}
+            </Pressable>
+
+            <View style={styles.secondaryRow}>
+              <Pressable
+                style={styles.secondaryBtn}
+                onPress={() => handleOpenNativeApp(storeId)}
+              >
+                <Ionicons name="open-outline" size={15} color={colors.text} />
+                <Text style={styles.secondaryBtnText}>Uygulamayı Aç</Text>
+              </Pressable>
+              <Pressable
+                style={styles.secondaryBtn}
+                onPress={() => openLoginForStore(storeId, 'switch')}
+              >
+                <Ionicons name="swap-horizontal-outline" size={15} color={colors.text} />
+                <Text style={styles.secondaryBtnText}>Hesap Değiştir</Text>
+              </Pressable>
+            </View>
+          </>
+        ) : (
+          <>
+            <Pressable
+              style={styles.primaryBtn}
+              onPress={() => openLoginForStore(storeId, 'login')}
+            >
+              <Ionicons name="log-in-outline" size={18} color="#FFFFFF" />
+              <Text style={styles.primaryBtnText}>
+                {storeMeta.displayName} Hesabına Giriş Yap
+              </Text>
+            </Pressable>
+
+            <View style={styles.secondaryRow}>
+              <Pressable
+                style={styles.secondaryBtn}
+                onPress={() => startSilentCartImport(storeId)}
+                disabled={fetchingStore !== null}
+              >
+                {isBusy ? (
+                  <ActivityIndicator size="small" color={colors.primary} />
+                ) : (
+                  <Ionicons name="download-outline" size={15} color={colors.text} />
+                )}
+                <Text style={styles.secondaryBtnText}>
+                  {isBusy ? 'Kontrol Ediliyor...' : 'Sepeti Kontrol Et'}
+                </Text>
+              </Pressable>
+              <Pressable
+                style={styles.secondaryBtn}
+                onPress={() => handleOpenNativeApp(storeId)}
+              >
+                <Ionicons name="open-outline" size={15} color={colors.text} />
+                <Text style={styles.secondaryBtnText}>Uygulamayı Aç</Text>
+              </Pressable>
+            </View>
+          </>
+        )}
+      </View>
+    );
+  };
+
   return (
     <View style={styles.container}>
       {/* Compact Safe-Area Header */}
@@ -237,123 +405,66 @@ export default function StoresScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {storeList.map((storeMeta) => {
-          const storeId = storeMeta.id;
-          const status = statuses[storeId] ?? 'unknown';
-          const isConnected = status === 'connected';
-          const isBusy = fetchingStore === storeId;
-          const savedCount = cartCounts[storeId] ?? 0;
+        {activeStores.length === 0 ? (
+          storeList.map(renderStoreCard)
+        ) : (
+          <>
+            {activeStores.map(renderStoreCard)}
 
-          return (
-            <View key={storeId} style={styles.storeCard}>
-              <View style={styles.cardTop}>
-                <StoreIcon store={storeId} size={40} />
-                <View style={styles.cardMeta}>
-                  <Text style={styles.storeName}>{storeMeta.displayName}</Text>
-                  <Text style={styles.storeSub}>
-                    {savedCount > 0 ? `${savedCount} kayıtlı sepet` : 'Henüz kayıtlı sepet yok'}
-                  </Text>
-                </View>
-                <View
-                  style={[
-                    styles.statusPill,
-                    isConnected ? styles.statusPillConnected : styles.statusPillIdle,
-                  ]}
+            {otherStores.length > 0 ? (
+              <View style={styles.otherSection}>
+                <Pressable
+                  style={styles.otherSectionHeader}
+                  onPress={() => setShowOtherStores((prev) => !prev)}
                 >
-                  <View
-                    style={[
-                      styles.statusDot,
-                      { backgroundColor: isConnected ? colors.success : colors.textMuted },
-                    ]}
-                  />
-                  <Text
-                    style={[
-                      styles.statusText,
-                      { color: isConnected ? colors.success : colors.textSecondary },
-                    ]}
-                  >
-                    {isConnected ? 'Bağlı' : 'Bağlı Değil'}
+                  <Text style={styles.otherSectionTitle}>
+                    Diğer Mağazalar ({otherStores.length})
                   </Text>
-                </View>
+                  <Ionicons
+                    name={showOtherStores ? 'chevron-up' : 'chevron-down'}
+                    size={18}
+                    color={colors.textSecondary}
+                  />
+                </Pressable>
+
+                {showOtherStores ? (
+                  <View style={styles.otherList}>
+                    {otherStores.map((storeMeta) => {
+                      const storeId = storeMeta.id;
+                      const isFavorite = favoriteSet.has(storeId);
+                      return (
+                        <View key={storeId} style={styles.compactStoreRow}>
+                          <StoreIcon store={storeId} size={30} />
+                          <Text style={styles.compactStoreName} numberOfLines={1}>
+                            {storeMeta.displayName}
+                          </Text>
+                          <Pressable
+                            style={styles.favBtn}
+                            hitSlop={8}
+                            onPress={() => void toggleFavoriteStore(storeId)}
+                            accessibilityLabel={`${storeMeta.displayName} favorilere ekle`}
+                          >
+                            <Ionicons
+                              name={isFavorite ? 'star' : 'star-outline'}
+                              size={18}
+                              color={isFavorite ? '#D97706' : colors.textMuted}
+                            />
+                          </Pressable>
+                          <Pressable
+                            style={styles.compactLoginBtn}
+                            onPress={() => openLoginForStore(storeId, 'login')}
+                          >
+                            <Text style={styles.compactLoginBtnText}>Giriş Yap</Text>
+                          </Pressable>
+                        </View>
+                      );
+                    })}
+                  </View>
+                ) : null}
               </View>
-
-              {isConnected ? (
-                <>
-                  <Pressable
-                    style={[styles.primaryBtn, isBusy && styles.btnDisabled]}
-                    onPress={() => startSilentCartImport(storeId)}
-                    disabled={fetchingStore !== null}
-                  >
-                    {isBusy ? (
-                      <>
-                        <ActivityIndicator size="small" color="#FFFFFF" />
-                        <Text style={styles.primaryBtnText}>Sepet Okunuyor...</Text>
-                      </>
-                    ) : (
-                      <>
-                        <Ionicons name="download-outline" size={18} color="#FFFFFF" />
-                        <Text style={styles.primaryBtnText}>Mevcut Sepeti Kaydet</Text>
-                      </>
-                    )}
-                  </Pressable>
-
-                  <View style={styles.secondaryRow}>
-                    <Pressable
-                      style={styles.secondaryBtn}
-                      onPress={() => handleOpenNativeApp(storeId)}
-                    >
-                      <Ionicons name="open-outline" size={15} color={colors.text} />
-                      <Text style={styles.secondaryBtnText}>Uygulamayı Aç</Text>
-                    </Pressable>
-                    <Pressable
-                      style={styles.secondaryBtn}
-                      onPress={() => openLoginForStore(storeId, 'switch')}
-                    >
-                      <Ionicons name="swap-horizontal-outline" size={15} color={colors.text} />
-                      <Text style={styles.secondaryBtnText}>Hesap Değiştir</Text>
-                    </Pressable>
-                  </View>
-                </>
-              ) : (
-                <>
-                  <Pressable
-                    style={styles.primaryBtn}
-                    onPress={() => openLoginForStore(storeId, 'login')}
-                  >
-                    <Ionicons name="log-in-outline" size={18} color="#FFFFFF" />
-                    <Text style={styles.primaryBtnText}>
-                      {storeMeta.displayName} Hesabına Giriş Yap
-                    </Text>
-                  </Pressable>
-
-                  <View style={styles.secondaryRow}>
-                    <Pressable
-                      style={styles.secondaryBtn}
-                      onPress={() => startSilentCartImport(storeId)}
-                      disabled={fetchingStore !== null}
-                    >
-                      {isBusy ? (
-                        <ActivityIndicator size="small" color={colors.primary} />
-                      ) : (
-                        <Ionicons name="download-outline" size={15} color={colors.text} />
-                      )}
-                      <Text style={styles.secondaryBtnText}>
-                        {isBusy ? 'Kontrol Ediliyor...' : 'Sepeti Kontrol Et'}
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      style={styles.secondaryBtn}
-                      onPress={() => handleOpenNativeApp(storeId)}
-                    >
-                      <Ionicons name="open-outline" size={15} color={colors.text} />
-                      <Text style={styles.secondaryBtnText}>Uygulamayı Aç</Text>
-                    </Pressable>
-                  </View>
-                </>
-              )}
-            </View>
-          );
-        })}
+            ) : null}
+          </>
+        )}
       </ScrollView>
 
       {/* Hidden 1x1 background WebView mounted ONLY while fetching cart items */}
@@ -567,6 +678,60 @@ const styles = StyleSheet.create({
   },
   cardMeta: {
     flex: 1,
+  },
+  favBtn: {
+    padding: 4,
+  },
+  otherSection: {
+    marginTop: 4,
+    gap: 8,
+  },
+  otherSectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  otherSectionTitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  otherList: {
+    gap: 8,
+  },
+  compactStoreRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+  },
+  compactStoreName: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  compactLoginBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: radius.sm,
+    backgroundColor: colors.primary,
+  },
+  compactLoginBtnText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#FFFFFF',
   },
   storeName: {
     fontSize: 16,

@@ -39,6 +39,7 @@ export default function CartsHomeScreen() {
   const storeList = useStoreList();
   const {
     carts,
+    settings,
     loading,
     createCart,
     togglePinCart,
@@ -73,6 +74,21 @@ export default function CartsHomeScreen() {
     }
     return counts;
   }, [carts, storeList]);
+
+  const favoriteSet = useMemo(() => new Set(settings.favoriteStores), [settings.favoriteStores]);
+
+  const visibleFilterStores = useMemo(() => {
+    const originalOrder = new Map<string, number>(storeList.map((s, idx) => [s.id, idx]));
+    return storeList
+      .filter((s) => (storeCounts[s.id] ?? 0) > 0 || favoriteSet.has(s.id) || filter === s.id)
+      .sort((a, b) => {
+        const favDiff = (favoriteSet.has(b.id) ? 1 : 0) - (favoriteSet.has(a.id) ? 1 : 0);
+        if (favDiff !== 0) return favDiff;
+        const countDiff = (storeCounts[b.id] ?? 0) - (storeCounts[a.id] ?? 0);
+        if (countDiff !== 0) return countDiff;
+        return (originalOrder.get(a.id) ?? 0) - (originalOrder.get(b.id) ?? 0);
+      });
+  }, [storeList, storeCounts, favoriteSet, filter]);
 
   useEffect(() => {
     if (pendingSharedUrl) {
@@ -281,9 +297,10 @@ export default function CartsHomeScreen() {
             Tümü ({carts.length})
           </Text>
         </Pressable>
-        {storeList.map((storeMeta) => {
+        {visibleFilterStores.map((storeMeta) => {
           const active = filter === storeMeta.id;
           const count = storeCounts[storeMeta.id] ?? 0;
+          const isFav = favoriteSet.has(storeMeta.id);
           return (
             <Pressable
               key={storeMeta.id}
@@ -298,6 +315,7 @@ export default function CartsHomeScreen() {
               accessibilityLabel={storeMeta.displayName}
             >
               <StoreIcon store={storeMeta.id} size={18} />
+              {isFav ? <Ionicons name="star" size={10} color="#D97706" /> : null}
               <Text
                 style={[
                   styles.storeFilterCount,

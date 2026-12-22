@@ -19,6 +19,19 @@ export function isValidStoreId(value: unknown): value is StoreId {
   return typeof value === 'string' && STORE_ID_RE.test(value);
 }
 
+function sanitizeFavoriteStores(value: unknown): StoreId[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<StoreId>();
+  const result: StoreId[] = [];
+  for (const entry of value) {
+    if (isValidStoreId(entry) && !seen.has(entry)) {
+      seen.add(entry);
+      result.push(entry);
+    }
+  }
+  return result;
+}
+
 function normalizeUrlKey(url: string): string {
   try {
     const parsed = new URL(url.trim());
@@ -495,7 +508,7 @@ export class CartRepository {
 
   async getSettings(): Promise<AppSettings> {
     const raw = await this.storage.getItem(SETTINGS_STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_APP_SETTINGS };
+    if (!raw) return { ...DEFAULT_APP_SETTINGS, favoriteStores: [] };
     try {
       const parsed = JSON.parse(raw) as Partial<AppSettings>;
       const rawInterval = parsed.priceAlertIntervalHours;
@@ -509,9 +522,10 @@ export class CartRepository {
         allowDifferentMerchant: Boolean(parsed.allowDifferentMerchant),
         priceDropAlertsEnabled: Boolean(parsed.priceDropAlertsEnabled),
         priceAlertIntervalHours,
+        favoriteStores: sanitizeFavoriteStores(parsed.favoriteStores),
       };
     } catch {
-      return { ...DEFAULT_APP_SETTINGS };
+      return { ...DEFAULT_APP_SETTINGS, favoriteStores: [] };
     }
   }
 
@@ -521,6 +535,10 @@ export class CartRepository {
       const next: AppSettings = {
         ...current,
         ...partial,
+        favoriteStores:
+          partial.favoriteStores !== undefined
+            ? sanitizeFavoriteStores(partial.favoriteStores)
+            : current.favoriteStores,
       };
       await this.storage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next));
       return next;

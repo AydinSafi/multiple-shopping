@@ -63,6 +63,7 @@ export interface AppSettings {
   allowDifferentMerchant: boolean;
   priceDropAlertsEnabled: boolean;
   priceAlertIntervalHours: PriceAlertIntervalHours;
+  favoriteStores: StoreId[];
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -71,6 +72,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   allowDifferentMerchant: false,
   priceDropAlertsEnabled: false,
   priceAlertIntervalHours: 12,
+  favoriteStores: [],
 };
 
 export interface CartExportPayload {

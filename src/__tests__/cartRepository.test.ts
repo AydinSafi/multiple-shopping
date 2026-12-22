@@ -487,4 +487,40 @@ describe('CartRepository', () => {
     expect(imported.items[0].priceValue).toBeNull();
     expect(imported.items[0].savedPriceValue).toBeNull();
   });
+
+  it('persists and sanitizes favoriteStores in getSettings and updateSettings', async () => {
+    const storage = createMemoryStorage();
+    const repo = new CartRepository(storage);
+
+    // Default is empty array
+    const initial = await repo.getSettings();
+    expect(initial.favoriteStores).toEqual([]);
+
+    // updateSettings persists valid store IDs, deduplicating and filtering invalid entries
+    const updated = await repo.updateSettings({
+      favoriteStores: ['trendyol', 'hepsiburada', 'trendyol', 'INVALID ID!', '', 'amazon'],
+    });
+    expect(updated.favoriteStores).toEqual(['trendyol', 'hepsiburada', 'amazon']);
+
+    const reloaded = await repo.getSettings();
+    expect(reloaded.favoriteStores).toEqual(['trendyol', 'hepsiburada', 'amazon']);
+
+    // getSettings sanitizes corrupt / non-array / mixed favoriteStores from raw storage
+    await storage.setItem(
+      'multiple_shopping:settings:v1',
+      JSON.stringify({
+        syncMode: 'merge',
+        favoriteStores: ['gratis', 123, null, 'gratis', 'Bad Store', 'watsons'],
+      })
+    );
+    const sanitized = await repo.getSettings();
+    expect(sanitized.syncMode).toBe('merge');
+    expect(sanitized.favoriteStores).toEqual(['gratis', 'watsons']);
+
+    await storage.setItem(
+      'multiple_shopping:settings:v1',
+      JSON.stringify({ favoriteStores: 'not-an-array' })
+    );
+    expect((await repo.getSettings()).favoriteStores).toEqual([]);
+  });
 });
