@@ -154,7 +154,7 @@ function ThemedRootNavigator() {
   return (
     <>
       <StatusBar style={isDark ? 'light' : 'dark'} />
-      {Platform.OS === 'android' ? <NavigationBar style={isDark ? 'dark' : 'light'} /> : null}
+      {Platform.OS === 'android' ? <NavigationBar style={isDark ? 'light' : 'dark'} /> : null}
       <ShareAndDeepLinkBridge />
       <Stack
         screenOptions={{
