@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
+  <title>Gizlilik Politikası — Sepetlerim</title>
+  <style>
+    :root {
+      --bg: #F5F5F3;
+      --surface: #FFFFFF;
+      --surface-muted: #EFEFEA;
+      --border: #E6E5DF;
+      --text: #141413;
+      --text-secondary: #575652;
+      --text-muted: #8C8A84;
+      --accent: #F27A1A;
+      --accent-soft: #FDF3EA;
+      --success: #166534;
+      --success-soft: #EAF5EE;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0F0F10;
+        --surface: #1A1A1D;
+        --surface-muted: #252529;
+        --border: #2E2E34;
+        --text: #F5F5F4;
+        --text-secondary: #A8A8A3;
+        --text-muted: #787872;
+        --accent: #FB923C;
+        --accent-soft: #2E1E12;
+        --success: #4ADE80;
+        --success-soft: #132A1C;
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 32px 16px 64px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .container {
+      max-width: 760px;
+      margin: 0 auto;
+    }
+
+    header {
+      margin-bottom: 24px;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background-color: var(--success-soft);
+      color: var(--success);
+      margin-bottom: 12px;
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: 28px;
+      letter-spacing: -0.4px;
+      line-height: 1.25;
+    }
+
+    .meta {
+      margin: 0;
+      font-size: 14px;
+      color: var(--text-muted);
+    }
+
+    .card {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px;
+      margin-bottom: 18px;
+    }
+
+    h2 {
+      margin: 0 0 12px;
+      font-size: 18px;
+      letter-spacing: -0.2px;
+    }
+
+    p {
+      margin: 0 0 12px;
+      color: var(--text-secondary);
+      font-size: 15px;
+    }
+
+    p:last-child {
+      margin-bottom: 0;
+    }
+
+    ul {
+      margin: 0;
+      padding-left: 20px;
+      color: var(--text-secondary);
+      font-size: 15px;
+    }
+
+    li {
+      margin-bottom: 8px;
+    }
+
+    li:last-child {
+      margin-bottom: 0;
+    }
+
+    strong {
+      color: var(--text);
+    }
+
+    .highlight {
+      background-color: var(--surface-muted);
+      border-left: 3px solid var(--accent);
+      border-radius: 8px;
+      padding: 14px 16px;
+      margin-top: 12px;
+      font-size: 14px;
+      color: var(--text-secondary);
+    }
+
+    a {
+      color: var(--accent);
+      text-decoration: none;
+      font-weight: 500;
+    }
+
+    a:hover {
+      text-decoration: underline;
+    }
+
+    footer {
+      margin-top: 28px;
+      text-align: center;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    @media (max-width: 520px) {
+      body {
+        padding: 20px 12px 48px;
+      }
+
+      .card {
+        padding: 18px;
+      }
+
+      h1 {
+        font-size: 24px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header>
+      <span class="badge">%100 Yerel Depolama &bull; Sıfır Veri Toplama</span>
+      <h1>Sepetlerim — Gizlilik Politikası</h1>
+      <p class="meta">Son güncelleme: Nisan 2026 &middot; Paket adı: <code>com.multipleshopping.app</code></p>
+    </header>
+
+    <section class="card">
+      <h2>1. Kişisel Veri Toplamıyoruz</h2>
+      <p>
+        <strong>Sepetlerim</strong>, tamamen cihaz içi (local-first) çalışan bir sepet yönetimi uygulamasıdır.
+        Geliştiriciye veya herhangi bir üçüncü parti analiz, reklam ya da takip sunucusuna hiçbir kişisel veri,
+        kullanım istatistiği, cihaz kimliği veya sepet içeriği gönderilmez.
+      </p>
+      <p>
+        Oluşturduğunuz sepetler, kayıtlı ürün bağlantıları, fiyat geçmişi ve uygulama ayarları yalnızca kendi
+        telefonunuzun yerel depolama alanında (<code>AsyncStorage</code>) saklanır. Uygulamayı sildiğinizde bu
+        veriler cihazınızdan tamamen kaldırılır.
+      </p>
+    </section>
+
+    <section class="card">
+      <h2>2. Mağaza Oturumları, Şifreler ve Çerezler</h2>
+      <p>
+        Mağaza hesabınıza giriş yaptığınızda bu işlem doğrudan cihazınızdaki yerleşik WebView bileşeni üzerinden
+        ilgili mağazanın kendi resmi alan adında gerçekleşir.
+      </p>
+      <ul>
+        <li>Giriş bilgileriniz, parolalarınız ve oturum çerezleriniz uygulama geliştiricisi tarafından <strong>asla</strong> toplanmaz, okunmaz veya dış sunuculara aktarılmaz.</li>
+        <li>Oturum çerezleri yalnızca cihazınızın sistem WebView alanında kalır ve yalnızca seçtiğiniz sepeti ilgili mağazadaki kendi hesabınızla eşitlemek için kullanılır.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>3. Ödeme ve Finansal Bilgiler</h2>
+      <p>
+        Sepetlerim üzerinden hiçbir ödeme işlemi gerçekleştirilmez. Kredi kartı, banka kartı, fatura adresi
+        veya benzeri finansal bilgiler kesinlikle talep edilmez, işlenmez ve saklanmaz. Satın alma işlemleri
+        yalnızca ilgili mağazanın kendi resmi uygulaması veya web sitesi üzerinden yapılır.
+      </p>
+    </section>
+
+    <section class="card">
+      <h2>4. İzinler ve Ağ İstekleri</h2>
+      <ul>
+        <li><strong>İnternet Erişimi:</strong> Yalnızca eklediğiniz ürünlerin güncel fiyat/stok bilgisini kontrol etmek, sepet aktarımını gerçekleştirmek ve açık kaynaklı mağaza seçici yapılandırmasını (HTTPS üzerinden) güncellemek için kullanılır.</li>
+        <li><strong>Bildirimler (İsteğe Bağlı):</strong> Yalnızca kullanıcı tarafından etkinleştirildiğinde, cihaz içinde oluşturulan yerel fiyat düşüşü ve stok bildirimleri için kullanılır.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>5. Bağımsızlık Bildirimi</h2>
+      <p>
+        Sepetlerim bağımsız bir üçüncü parti yardımcı uygulamadır. Uygulamada adı geçen
+        <strong>Trendyol</strong>, <strong>TrendyolMilla</strong>, <strong>Hepsiburada</strong>,
+        <strong>Amazon</strong>, <strong>Gratis</strong> veya <strong>Watsons</strong> ile herhangi bir resmi
+        ortaklığı, sponsorluğu veya kurumsal bağlantısı bulunmamaktadır. Tüm ticari markalar ilgili hak sahiplerine aittir.
+      </p>
+    </section>
+
+    <section class="card">
+      <h2>6. Açık Kaynak ve İletişim</h2>
+      <p>
+        Sepetlerim açık kaynak kodludur. Gizlilik politikamızla ilgili sorularınız, geri bildirimleriniz veya
+        güvenlik bildirimleriniz için GitHub deposu üzerinden iletişime geçebilirsiniz:
+      </p>
+      <p>
+        <a href="https://github.com/AydinSafi/multiple-shopping" target="_blank" rel="noopener noreferrer">
+          https://github.com/AydinSafi/multiple-shopping
+        </a>
+      </p>
+    </section>
+
+    <section class="card" lang="en">
+      <h2>English Summary (for Google Play Reviewers)</h2>
+      <p>
+        <strong>Sepetlerim</strong> is an independent, open-source, local-first multi-cart shopping utility.
+      </p>
+      <ul>
+        <li><strong>Zero data collection:</strong> No personal data, analytics, crash telemetry, or user cart contents are collected or transmitted to developer servers. All saved carts and preferences are stored strictly on-device via <code>AsyncStorage</code>.</li>
+        <li><strong>Direct store sessions:</strong> Store logins take place directly inside the device WebView on each store's official domain. Credentials and session cookies are never harvested or sent to any third-party server.</li>
+        <li><strong>No payment processing:</strong> The app never collects, processes, or stores payment cards or checkout information. Checkout always happens in the store's own official app or website.</li>
+        <li><strong>No official affiliation:</strong> Sepetlerim is an independent third-party utility and is not affiliated with, endorsed by, or sponsored by Trendyol, TrendyolMilla, Hepsiburada, Amazon, Gratis, or Watsons.</li>
+        <li><strong>Source code &amp; contact:</strong> <a href="https://github.com/AydinSafi/multiple-shopping" target="_blank" rel="noopener noreferrer">github.com/AydinSafi/multiple-shopping</a></li>
+      </ul>
+    </section>
+
+    <footer>
+      Sepetlerim &middot; Açık Kaynak Yerel Sepet Yöneticisi
+    </footer>
+  </main>
+</body>
+</html>

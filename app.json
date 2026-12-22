@@ -31,7 +31,14 @@
         "backgroundColor": "#18181B",
         "foregroundImage": "./assets/android-icon-foreground.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.READ_PHONE_STATE"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -64,9 +71,10 @@
         "expo-build-properties",
         {
           "android": {
+            "usesCleartextTraffic": false,
             "enableMinifyInReleaseBuilds": true,
             "enableShrinkResourcesInReleaseBuilds": true,
-            "extraProguardRules": "-keep class expo.modules.v2.** { *; }\n-keep class io.github.expo.modules.v2.** { *; }\n-keep class expo.modules.application.** { *; }\n-keep @interface expo.modules.kotlin.services.ServiceInterface { *; }"
+            "extraProguardRules": "-keep class * extends androidx.room.RoomDatabase { public <init>(); }\n-keep class androidx.work.** { *; }\n-keep class * extends androidx.work.Worker { public <init>(android.content.Context, androidx.work.WorkerParameters); }\n-keep class * extends androidx.work.CoroutineWorker { public <init>(android.content.Context, androidx.work.WorkerParameters); }\n-keep class expo.modules.v2.** { *; }\n-keep class io.github.expo.modules.v2.** { *; }\n-keep class expo.modules.application.** { *; }\n-keep @interface expo.modules.kotlin.services.ServiceInterface { *; }"
           }
         }
       ]

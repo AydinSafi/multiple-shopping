@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -520,7 +521,65 @@ export default function SettingsScreen() {
         )}
       </View>
 
-      <Text style={styles.privacyFootnote}>Sepetleriniz yalnızca bu cihazda saklanır.</Text>
+      <Text style={styles.sectionTitle}>Gizlilik &amp; Hakkında</Text>
+      <View style={styles.card}>
+        <View style={styles.privacyBulletList}>
+          <View style={styles.privacyBulletRow}>
+            <Ionicons name="shield-checkmark-outline" size={16} color={colors.success} />
+            <Text style={styles.privacyBulletText}>
+              Verileriniz yalnızca telefonunuzda saklanır
+            </Text>
+          </View>
+          <View style={styles.privacyBulletRow}>
+            <Ionicons name="lock-closed-outline" size={16} color={colors.success} />
+            <Text style={styles.privacyBulletText}>
+              Şifre ve ödeme bilgisi toplanmaz
+            </Text>
+          </View>
+          <View style={styles.privacyBulletRow}>
+            <Ionicons name="information-circle-outline" size={16} color={colors.textMuted} />
+            <Text style={styles.privacyBulletText}>
+              Bağımsız 3. parti sepet yöneticisidir; adı geçen mağazalarla resmi bağlantısı yoktur.
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.divider} />
+
+        <Pressable
+          style={styles.actionRow}
+          onPress={() => {
+            void Linking.openURL('https://aydinsafi.github.io/multiple-shopping/privacy.html').catch(
+              () => undefined
+            );
+          }}
+          accessibilityRole="link"
+        >
+          <Ionicons name="document-text-outline" size={20} color={colors.primary} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.optionTitle}>Gizlilik Politikası</Text>
+          </View>
+          <Ionicons name="open-outline" size={17} color={colors.textMuted} />
+        </Pressable>
+
+        <View style={styles.divider} />
+
+        <Pressable
+          style={styles.actionRow}
+          onPress={() => {
+            void Linking.openURL('https://github.com/AydinSafi/multiple-shopping').catch(
+              () => undefined
+            );
+          }}
+          accessibilityRole="link"
+        >
+          <Ionicons name="logo-github" size={20} color={colors.primary} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.optionTitle}>Açık Kaynak Kodu (GitHub)</Text>
+          </View>
+          <Ionicons name="open-outline" size={17} color={colors.textMuted} />
+        </Pressable>
+      </View>
 
       <Modal
         visible={showImportModal}
@@ -705,12 +764,20 @@ const createStyles = (colors: ThemeColors) =>
     color: colors.textSecondary,
     lineHeight: 16,
   },
-  privacyFootnote: {
-    marginTop: 28,
-    marginBottom: 8,
-    textAlign: 'center',
-    fontSize: 12,
-    color: colors.textMuted,
+  privacyBulletList: {
+    padding: 14,
+    gap: 10,
+  },
+  privacyBulletRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+  },
+  privacyBulletText: {
+    flex: 1,
+    fontSize: 12.5,
+    color: colors.textSecondary,
+    lineHeight: 18,
   },
   modalOverlay: {
     flex: 1,

@@ -13,6 +13,7 @@ import { refreshRemoteAdapterConfig } from '@/stores/remoteConfig';
 import { decodeSharedCartInput } from '@/utils/cartShareCodec';
 import { extractSharedProductInput } from '@/utils/shareIntent';
 import { ThemeProvider, useTheme } from '@/theme/ThemeContext';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
 
 function ShareAndDeepLinkBridge() {
   const { setPendingSharedUrl, setPendingSharedCart, settings, loading } = useCarts();
@@ -190,7 +191,9 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <CartsProvider>
         <ThemeProvider>
-          <ThemedRootNavigator />
+          <ErrorBoundary>
+            <ThemedRootNavigator />
+          </ErrorBoundary>
         </ThemeProvider>
       </CartsProvider>
     </SafeAreaProvider>
