@@ -84,6 +84,7 @@ export default function SettingsScreen() {
   } = useCarts();
   const [showImportModal, setShowImportModal] = useState(false);
   const [backupInput, setBackupInput] = useState('');
+  const [advancedExpanded, setAdvancedExpanded] = useState(false);
   const [configStatus, setConfigStatus] = useState<RemoteConfigStatus>(() =>
     getRemoteConfigStatus()
   );
@@ -285,83 +286,6 @@ export default function SettingsScreen() {
         </View>
       </View>
 
-      <Text style={styles.sectionTitle}>Sepet Aktarım Davranışı</Text>
-      <View style={styles.card}>
-        <Pressable
-          style={[styles.optionRow, settings.syncMode === 'replace' && styles.optionSelected]}
-          onPress={() => handleModeChange('replace')}
-        >
-          <Ionicons
-            name={settings.syncMode === 'replace' ? 'radio-button-on' : 'radio-button-off'}
-            size={22}
-            color={settings.syncMode === 'replace' ? colors.primary : colors.textMuted}
-          />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.optionTitle}>Mevcut sepeti tamamen değiştir</Text>
-            <Text style={styles.optionDesc}>
-              Mağaza sepeti temizlenir, kayıtlı sepetiniz yüklenir.
-            </Text>
-          </View>
-        </Pressable>
-
-        <View style={styles.divider} />
-
-        <Pressable
-          style={[styles.optionRow, settings.syncMode === 'merge' && styles.optionSelected]}
-          onPress={() => handleModeChange('merge')}
-        >
-          <Ionicons
-            name={settings.syncMode === 'merge' ? 'radio-button-on' : 'radio-button-off'}
-            size={22}
-            color={settings.syncMode === 'merge' ? colors.primary : colors.textMuted}
-          />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.optionTitle}>Mevcut sepetin üstüne ekle</Text>
-            <Text style={styles.optionDesc}>
-              Mevcut ürünler korunur, seçtiğiniz sepet ilave edilir.
-            </Text>
-          </View>
-        </Pressable>
-      </View>
-
-      <Text style={styles.sectionTitle}>Satıcı Tercihi</Text>
-      <View style={styles.card}>
-        <View style={styles.switchRow}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.optionTitle}>Farklı satıcıya izin ver</Text>
-            <Text style={styles.optionDesc}>
-              Kapalıyken ürünler yalnızca kaydettiğiniz satıcıdan eklenir.
-            </Text>
-          </View>
-          <Switch
-            value={settings.allowDifferentMerchant}
-            onValueChange={(value) => {
-              void updateSettings({ allowDifferentMerchant: value });
-            }}
-            trackColor={{ false: colors.border, true: colors.primary }}
-          />
-        </View>
-      </View>
-
-      <Text style={styles.sectionTitle}>Uygulama Geçişi</Text>
-      <View style={styles.card}>
-        <View style={styles.switchRow}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.optionTitle}>Aktarım bitince uygulamayı aç</Text>
-            <Text style={styles.optionDesc}>
-              Ürünler eklendikten sonra mağaza uygulaması otomatik açılır.
-            </Text>
-          </View>
-          <Switch
-            value={settings.autoOpenStoreApp}
-            onValueChange={(value) => {
-              void updateSettings({ autoOpenStoreApp: value });
-            }}
-            trackColor={{ false: colors.border, true: colors.primary }}
-          />
-        </View>
-      </View>
-
       <Text style={styles.sectionTitle}>İndirim & Stok Takibi</Text>
       <View style={styles.card}>
         <View style={styles.switchRow}>
@@ -448,53 +372,152 @@ export default function SettingsScreen() {
         </View>
       </View>
 
-      <Text style={styles.sectionTitle}>Yedekleme</Text>
+      <Text style={styles.sectionTitle}>Sepet Aktarım Modu</Text>
       <View style={styles.card}>
-        <Pressable style={styles.actionRow} onPress={handleExport}>
-          <Ionicons name="copy-outline" size={20} color={colors.primary} />
+        <Pressable
+          style={[styles.optionRow, settings.syncMode === 'replace' && styles.optionSelected]}
+          onPress={() => handleModeChange('replace')}
+        >
+          <Ionicons
+            name={settings.syncMode === 'replace' ? 'radio-button-on' : 'radio-button-off'}
+            size={22}
+            color={settings.syncMode === 'replace' ? colors.primary : colors.textMuted}
+          />
           <View style={{ flex: 1 }}>
-            <Text style={styles.optionTitle}>Sepetleri Panoya Kopyala (JSON)</Text>
-            <Text style={[styles.optionDesc, styles.tabular]}>
-              {carts.length} kayıtlı sepet yedeklenir.
+            <Text style={styles.optionTitle}>Mevcut sepeti tamamen değiştir</Text>
+            <Text style={styles.optionDesc}>
+              Mağaza sepeti temizlenir, kayıtlı sepetiniz yüklenir.
             </Text>
           </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
         </Pressable>
 
         <View style={styles.divider} />
 
-        <Pressable style={styles.actionRow} onPress={() => setShowImportModal(true)}>
-          <Ionicons name="download-outline" size={20} color={colors.primary} />
+        <Pressable
+          style={[styles.optionRow, settings.syncMode === 'merge' && styles.optionSelected]}
+          onPress={() => handleModeChange('merge')}
+        >
+          <Ionicons
+            name={settings.syncMode === 'merge' ? 'radio-button-on' : 'radio-button-off'}
+            size={22}
+            color={settings.syncMode === 'merge' ? colors.primary : colors.textMuted}
+          />
           <View style={{ flex: 1 }}>
-            <Text style={styles.optionTitle}>Yedekten Geri Yükle / Kod İçe Aktar</Text>
+            <Text style={styles.optionTitle}>Mevcut sepetin üstüne ekle</Text>
             <Text style={styles.optionDesc}>
-              JSON yedeği veya paylaşılan sepet mesajını (SPT2: / SPT1:) yapıştırarak içe aktarın.
+              Mevcut ürünler korunur, seçtiğiniz sepet ilave edilir.
             </Text>
           </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
         </Pressable>
       </View>
 
-      <Text style={styles.sectionTitle}>Mağaza Kuralları</Text>
-      <View style={styles.card}>
+      <View style={[styles.card, styles.advancedCard]}>
         <Pressable
-          style={styles.actionRow}
-          onPress={handleRefreshRemoteConfig}
-          disabled={refreshingConfig}
+          style={styles.advancedHeaderRow}
+          onPress={() => setAdvancedExpanded((prev) => !prev)}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: advancedExpanded }}
         >
-          <Ionicons name="cloud-download-outline" size={20} color={colors.primary} />
+          <Ionicons name="options-outline" size={20} color={colors.primary} />
           <View style={{ flex: 1 }}>
-            <Text style={styles.optionTitle}>Mağaza Seçicilerini Güncelle</Text>
-            <Text style={[styles.optionDesc, styles.tabular]}>
-              Sürüm {configStatus.version} · {formatConfigSource(configStatus.source)}
+            <Text style={styles.optionTitle}>Gelişmiş Ayarlar</Text>
+            <Text style={styles.optionDesc}>
+              Uygulama geçişi, satıcı izni, mağaza kuralları ve yedekleme
             </Text>
           </View>
-          {refreshingConfig ? (
-            <ActivityIndicator size="small" color={colors.primary} />
-          ) : (
-            <Ionicons name="refresh" size={18} color={colors.textMuted} />
-          )}
+          <Ionicons
+            name={advancedExpanded ? 'chevron-up' : 'chevron-down'}
+            size={18}
+            color={colors.textMuted}
+          />
         </Pressable>
+
+        {advancedExpanded && (
+          <>
+            <View style={styles.divider} />
+
+            <View style={styles.switchRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.optionTitle}>Aktarım Sonrası Uygulamayı Aç</Text>
+                <Text style={styles.optionDesc}>
+                  Ürünler eklendikten sonra mağaza uygulaması otomatik açılır.
+                </Text>
+              </View>
+              <Switch
+                value={settings.autoOpenStoreApp}
+                onValueChange={(value) => {
+                  void updateSettings({ autoOpenStoreApp: value });
+                }}
+                trackColor={{ false: colors.border, true: colors.primary }}
+              />
+            </View>
+
+            <View style={styles.divider} />
+
+            <View style={styles.switchRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.optionTitle}>Farklı Satıcı İzni</Text>
+                <Text style={styles.optionDesc}>
+                  Kapalıyken ürünler yalnızca kaydettiğiniz satıcıdan eklenir.
+                </Text>
+              </View>
+              <Switch
+                value={settings.allowDifferentMerchant}
+                onValueChange={(value) => {
+                  void updateSettings({ allowDifferentMerchant: value });
+                }}
+                trackColor={{ false: colors.border, true: colors.primary }}
+              />
+            </View>
+
+            <View style={styles.divider} />
+
+            <Pressable
+              style={styles.actionRow}
+              onPress={handleRefreshRemoteConfig}
+              disabled={refreshingConfig}
+            >
+              <Ionicons name="cloud-download-outline" size={20} color={colors.primary} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.optionTitle}>Mağaza Seçici Kuralları</Text>
+                <Text style={[styles.optionDesc, styles.tabular]}>
+                  Sürüm {configStatus.version} · {formatConfigSource(configStatus.source)}
+                </Text>
+              </View>
+              {refreshingConfig ? (
+                <ActivityIndicator size="small" color={colors.primary} />
+              ) : (
+                <Ionicons name="refresh" size={18} color={colors.textMuted} />
+              )}
+            </Pressable>
+
+            <View style={styles.divider} />
+
+            <Pressable style={styles.actionRow} onPress={handleExport}>
+              <Ionicons name="copy-outline" size={20} color={colors.primary} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.optionTitle}>Sepetleri Panoya Kopyala (JSON)</Text>
+                <Text style={[styles.optionDesc, styles.tabular]}>
+                  {carts.length} kayıtlı sepet yedeklenir.
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+            </Pressable>
+
+            <View style={styles.divider} />
+
+            <Pressable style={styles.actionRow} onPress={() => setShowImportModal(true)}>
+              <Ionicons name="download-outline" size={20} color={colors.primary} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.optionTitle}>Yedekten Geri Yükle / Kod İçe Aktar</Text>
+                <Text style={styles.optionDesc}>
+                  JSON yedeği veya paylaşılan sepet mesajını (SPT2: / SPT1:) yapıştırarak içe aktarın.
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+            </Pressable>
+          </>
+        )}
       </View>
 
       <Text style={styles.privacyFootnote}>Sepetleriniz yalnızca bu cihazda saklanır.</Text>
@@ -590,6 +613,15 @@ const createStyles = (colors: ThemeColors) =>
     borderWidth: 1,
     borderColor: colors.border,
     overflow: 'hidden',
+  },
+  advancedCard: {
+    marginTop: 22,
+  },
+  advancedHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
   },
   optionRow: {
     flexDirection: 'row',

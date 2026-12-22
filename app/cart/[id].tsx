@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Linking,
   Modal,
   Pressable,
   RefreshControl,
@@ -23,7 +24,7 @@ import { StoreBadge } from '@/components/StoreBadge';
 import { useCarts } from '@/context/CartsContext';
 import { isCartPriceStale } from '@/stores/priceChecker';
 import { getStoreAdapter, openNativeStoreCart } from '@/stores/registry';
-import { CART_EMOJI_OPTIONS, type CartItem } from '@/types/cart';
+import { CART_EMOJI_OPTIONS, type CartItem, type NewCartItemInput } from '@/types/cart';
 import { radius, type ThemeColors } from '@/theme/colors';
 import { useTheme } from '@/theme/ThemeContext';
 import { buildSharedCartMessage } from '@/utils/cartShareCodec';
@@ -40,13 +41,14 @@ import {
 export default function CartDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
-  const { colors } = useTheme();
-  const styles = useMemo(() => createStyles(colors), [colors]);
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
   const {
     carts,
     renameCart,
     duplicateCart,
     deleteCart,
+    addItemToCart,
     updateItemQuantity,
     removeItem,
     toggleItemAllowDifferentMerchant,
@@ -71,6 +73,25 @@ export default function CartDetailScreen() {
   const [showRename, setShowRename] = useState(false);
   const [renameText, setRenameText] = useState('');
   const [renameEmoji, setRenameEmoji] = useState<string>(CART_EMOJI_OPTIONS[0]);
+  const [footerHeight, setFooterHeight] = useState(112);
+  const [undoSnapshot, setUndoSnapshot] = useState<{
+    cartId: string;
+    item: NewCartItemInput;
+  } | null>(null);
+  const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearUndoTimer = () => {
+    if (undoTimerRef.current !== null) {
+      clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      clearUndoTimer();
+    };
+  }, []);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(
     () => new Set(cart?.items.map((item) => item.id) ?? [])
   );
@@ -256,6 +277,57 @@ export default function CartDetailScreen() {
     }
   };
 
+  const handleOpenProductUrl = async (url: string) => {
+    try {
+      await Linking.openURL(url);
+    } catch {
+      Alert.alert('Bağlantı Açılamadı', 'Ürün bağlantısı bu cihazda açılamadı.');
+    }
+  };
+
+  const handleDeleteItem = async (item: CartItem) => {
+    const { id: _id, addedAt: _addedAt, ...snapshot } = item;
+    clearUndoTimer();
+    await removeItem(cart.id, item.id);
+    setUndoSnapshot({ cartId: cart.id, item: snapshot });
+    undoTimerRef.current = setTimeout(() => {
+      undoTimerRef.current = null;
+      setUndoSnapshot(null);
+    }, 4000);
+  };
+
+  const handleUndoDelete = async () => {
+    if (!undoSnapshot) return;
+    const pending = undoSnapshot;
+    clearUndoTimer();
+    setUndoSnapshot(null);
+    await addItemToCart(pending.cartId, pending.item);
+  };
+
+  const handleItemActionSheet = (item: CartItem) => {
+    const merchantStatus = item.allowDifferentMerchant
+      ? 'Farklı satıcı izni: Açık'
+      : 'Farklı satıcı izni: Kapalı (Satıcı sabit)';
+    Alert.alert(item.title, merchantStatus, [
+      {
+        text: item.allowDifferentMerchant
+          ? 'Farklı Satıcı İznini Kapat'
+          : 'Farklı Satıcıya İzin Ver',
+        onPress: () => void toggleItemAllowDifferentMerchant(cart.id, item.id),
+      },
+      {
+        text: 'Ürün Linkini Aç',
+        onPress: () => void handleOpenProductUrl(item.productUrl),
+      },
+      {
+        text: 'Ürünü Sil',
+        style: 'destructive',
+        onPress: () => void handleDeleteItem(item),
+      },
+      { text: 'Vazgeç', style: 'cancel' },
+    ]);
+  };
+
   const renderItem = ({ item }: { item: CartItem }) => {
     const hasSavedDelta =
       typeof item.savedPriceValue === 'number' &&
@@ -274,7 +346,11 @@ export default function CartDetailScreen() {
     const isSelected = selectedIds.has(item.id);
 
     return (
-      <View style={[styles.itemCard, !isSelected && styles.itemCardUnselected]}>
+      <Pressable
+        style={[styles.itemCard, !isSelected && styles.itemCardUnselected]}
+        onLongPress={() => handleItemActionSheet(item)}
+        delayLongPress={300}
+      >
         <Pressable
           style={styles.checkboxBtn}
           onPress={() => toggleItemSelected(item.id)}
@@ -314,11 +390,15 @@ export default function CartDetailScreen() {
                 </Text>
               ) : null}
               {newMerchantLabel ? (
-                <View style={styles.merchantChangedPill}>
+                <Pressable
+                  style={styles.merchantChangedPill}
+                  onPress={() => handleItemActionSheet(item)}
+                  hitSlop={6}
+                >
                   <Text style={styles.merchantChangedPillText} numberOfLines={1}>
                     Yeni satıcı: {newMerchantLabel}
                   </Text>
-                </View>
+                </Pressable>
               ) : null}
             </View>
           ) : item.merchantName ? (
@@ -367,66 +447,37 @@ export default function CartDetailScreen() {
           ) : null}
 
           <View style={styles.itemControls}>
-            <View style={styles.itemControlsLeft}>
-              <View style={styles.stepper}>
-                <Pressable
-                  style={[styles.stepBtn, item.quantity <= 1 && styles.stepBtnDisabled]}
-                  disabled={item.quantity <= 1}
-                  onPress={() => updateItemQuantity(cart.id, item.id, item.quantity - 1)}
-                >
-                  <Ionicons
-                    name="remove"
-                    size={16}
-                    color={item.quantity <= 1 ? colors.textMuted : colors.text}
-                  />
-                </Pressable>
-                <Text style={styles.qtyText}>{item.quantity}</Text>
-                <Pressable
-                  style={styles.stepBtn}
-                  onPress={() => updateItemQuantity(cart.id, item.id, item.quantity + 1)}
-                >
-                  <Ionicons name="add" size={16} color={colors.text} />
-                </Pressable>
-              </View>
-
+            <View style={styles.stepper}>
               <Pressable
-                style={[
-                  styles.merchantPrefChip,
-                  item.allowDifferentMerchant && styles.merchantPrefChipAllowed,
-                ]}
-                onPress={() => void toggleItemAllowDifferentMerchant(cart.id, item.id)}
-                hitSlop={6}
+                style={[styles.stepBtn, item.quantity <= 1 && styles.stepBtnDisabled]}
+                disabled={item.quantity <= 1}
+                onPress={() => updateItemQuantity(cart.id, item.id, item.quantity - 1)}
               >
                 <Ionicons
-                  name={
-                    item.allowDifferentMerchant
-                      ? 'swap-horizontal-outline'
-                      : 'lock-closed-outline'
-                  }
-                  size={11}
-                  color={item.allowDifferentMerchant ? colors.primary : colors.textMuted}
+                  name="remove"
+                  size={16}
+                  color={item.quantity <= 1 ? colors.textMuted : colors.text}
                 />
-                <Text
-                  style={[
-                    styles.merchantPrefChipText,
-                    item.allowDifferentMerchant && styles.merchantPrefChipTextAllowed,
-                  ]}
-                >
-                  {item.allowDifferentMerchant ? 'Farklı satıcı açık' : 'Satıcı sabit'}
-                </Text>
+              </Pressable>
+              <Text style={styles.qtyText}>{item.quantity}</Text>
+              <Pressable
+                style={styles.stepBtn}
+                onPress={() => updateItemQuantity(cart.id, item.id, item.quantity + 1)}
+              >
+                <Ionicons name="add" size={16} color={colors.text} />
               </Pressable>
             </View>
 
             <Pressable
               style={styles.deleteBtn}
-              onPress={() => removeItem(cart.id, item.id)}
+              onPress={() => void handleDeleteItem(item)}
               hitSlop={8}
             >
               <Ionicons name="trash-outline" size={18} color={colors.danger} />
             </Pressable>
           </View>
         </View>
-      </View>
+      </Pressable>
     );
   };
 
@@ -561,11 +612,25 @@ export default function CartDetailScreen() {
         }
       />
 
+      {undoSnapshot ? (
+        <View style={[styles.undoToast, { bottom: footerHeight + 10 }]}>
+          <Text style={styles.undoToastText}>Ürün silindi</Text>
+          <Pressable
+            style={styles.undoToastBtn}
+            onPress={() => void handleUndoDelete()}
+            hitSlop={8}
+          >
+            <Text style={styles.undoToastBtnText}>Geri Al</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       <View
         style={[
           styles.stickyFooter,
           { paddingBottom: Math.max(insets.bottom, 16) + 8 },
         ]}
+        onLayout={(e) => setFooterHeight(e.nativeEvent.layout.height)}
       >
         <View style={styles.footerInfoBlock}>
           <View style={styles.footerInfo}>
@@ -674,7 +739,7 @@ export default function CartDetailScreen() {
   );
 }
 
-const createStyles = (colors: ThemeColors) =>
+const createStyles = (colors: ThemeColors, isDark: boolean) =>
   StyleSheet.create({
   container: {
     flex: 1,
@@ -940,34 +1005,6 @@ const createStyles = (colors: ThemeColors) =>
     gap: 8,
     marginTop: 2,
   },
-  itemControlsLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 8,
-    flex: 1,
-  },
-  merchantPrefChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 7,
-    paddingVertical: 4,
-    borderRadius: radius.pill,
-    backgroundColor: 'transparent',
-  },
-  merchantPrefChipAllowed: {
-    backgroundColor: colors.surfaceMuted,
-  },
-  merchantPrefChipText: {
-    fontSize: 11,
-    fontWeight: '500',
-    color: colors.textMuted,
-  },
-  merchantPrefChipTextAllowed: {
-    fontWeight: '600',
-    color: colors.primary,
-  },
   stepper: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1015,6 +1052,40 @@ const createStyles = (colors: ThemeColors) =>
     color: colors.textSecondary,
     textAlign: 'center',
     lineHeight: 19,
+  },
+  undoToast: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: radius.md,
+    backgroundColor: isDark ? colors.surface : colors.primary,
+    borderWidth: isDark ? 1 : 0,
+    borderColor: colors.border,
+    shadowColor: '#141413',
+    shadowOpacity: 0.16,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
+  },
+  undoToastText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: isDark ? colors.text : colors.primaryText,
+  },
+  undoToastBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.sm,
+  },
+  undoToastBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.accent,
   },
   stickyFooter: {
     position: 'absolute',

@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 import { Stack, router } from 'expo-router';
 import * as Linking from 'expo-linking';
+import { NavigationBar } from 'expo-navigation-bar';
 import * as Notifications from 'expo-notifications';
 import { ShareIntentModule, useShareIntent } from 'expo-share-intent';
 import { StatusBar } from 'expo-status-bar';
@@ -153,6 +154,7 @@ function ThemedRootNavigator() {
   return (
     <>
       <StatusBar style={isDark ? 'light' : 'dark'} />
+      {Platform.OS === 'android' ? <NavigationBar style={isDark ? 'dark' : 'light'} /> : null}
       <ShareAndDeepLinkBridge />
       <Stack
         screenOptions={{

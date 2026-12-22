@@ -153,7 +153,21 @@ export const hepsiburadaAdapter: StoreAdapter = {
         var title = (titleEl.innerText || titleEl.getAttribute('title') || '').replace(/\\s+/g, ' ').trim();
         if (!title || title.length < 2) return;
 
-        var imgEl = row.querySelector('img');
+        var rowImgs = Array.from(row.querySelectorAll('img'));
+        var BAD_IMG_RE = /(?:kargo|cargo|delivery|truck|badge|icon|logo|campaign|hepsijet|spinner|placeholder|\\.svg(?:[?#]|$))/i;
+        var imgEl =
+          rowImgs.find(function (im) {
+            var s = im.currentSrc || im.getAttribute('src') || im.getAttribute('data-src') || '';
+            return s.indexOf('productimages.hepsiburada.net') >= 0 && !BAD_IMG_RE.test(s);
+          }) ||
+          rowImgs.find(function (im) {
+            var s = im.currentSrc || im.getAttribute('src') || im.getAttribute('data-src') || '';
+            var alt = im.getAttribute('alt') || '';
+            if (!s || BAD_IMG_RE.test(s) || BAD_IMG_RE.test(alt)) return false;
+            var w = im.naturalWidth || im.width || 0;
+            return w === 0 || w >= 48;
+          }) ||
+          null;
         var rawImgCandidate = imgEl
           ? (imgEl.currentSrc ||
               imgEl.getAttribute('src') ||

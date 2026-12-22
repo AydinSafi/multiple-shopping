@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -23,7 +23,7 @@ import { fetchProductMetadata, parseProductUrl } from '../stores/urlParser';
 import type { ExtractedCartItem, ParsedProductUrl } from '../stores/types';
 import { radius, type ThemeColors } from '../theme/colors';
 import { useTheme } from '../theme/ThemeContext';
-import { decodeSharedCartInput } from '../utils/cartShareCodec';
+import { decodeSharedCartInput, extractSharedCartToken } from '../utils/cartShareCodec';
 import { StoreBadge } from './StoreBadge';
 
 interface AddLinkModalProps {
@@ -49,6 +49,7 @@ export function AddLinkModal({ visible, initialUrl, lockedCartId, onClose }: Add
   const [loadingMeta, setLoadingMeta] = useState(false);
   const [saving, setSaving] = useState(false);
   const [meta, setMeta] = useState<Partial<ExtractedCartItem>>({});
+  const userTypedRef = useRef(false);
 
   const decodedSharedCart = useMemo(
     () => (lockedCartId ? null : decodeSharedCartInput(rawInput)),
@@ -72,12 +73,14 @@ export function AddLinkModal({ visible, initialUrl, lockedCartId, onClose }: Add
 
   useEffect(() => {
     if (visible) {
+      userTypedRef.current = false;
       setAllowDifferentMerchant(settings.allowDifferentMerchant);
       if (initialUrl) {
         setRawInput(initialUrl);
       }
     }
     if (!visible) {
+      userTypedRef.current = false;
       setRawInput('');
       setQuantity(1);
       setAllowDifferentMerchant(settings.allowDifferentMerchant);
@@ -87,6 +90,29 @@ export function AddLinkModal({ visible, initialUrl, lockedCartId, onClose }: Add
       setSaving(false);
     }
   }, [visible, initialUrl, settings.allowDifferentMerchant]);
+
+  useEffect(() => {
+    if (!visible || initialUrl) return;
+    let active = true;
+    void (async () => {
+      try {
+        const text = await Clipboard.getStringAsync();
+        if (!active || userTypedRef.current || !text) return;
+        const trimmed = text.trim();
+        if (!trimmed) return;
+        const hasProductUrl = Boolean(parseProductUrl(trimmed));
+        const hasSharedCart = !lockedCartId && Boolean(extractSharedCartToken(trimmed));
+        if (hasProductUrl || hasSharedCart) {
+          setRawInput((prev) => (prev.length === 0 ? text : prev));
+        }
+      } catch {
+        // Fail silently if clipboard read fails
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [visible, initialUrl, lockedCartId]);
 
   useEffect(() => {
     if (!parsed) {
@@ -202,7 +228,10 @@ export function AddLinkModal({ visible, initialUrl, lockedCartId, onClose }: Add
             </View>
             <TextInput
               value={rawInput}
-              onChangeText={setRawInput}
+              onChangeText={(text) => {
+                userTypedRef.current = true;
+                setRawInput(text);
+              }}
               placeholder={`${supportedStoreNames} ürün linki...`}
               placeholderTextColor={colors.textMuted}
               style={styles.input}
