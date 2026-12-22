@@ -21,7 +21,8 @@ import { useCarts } from '../context/CartsContext';
 import { getStoreAdapter, useStoreList } from '../stores/registry';
 import { fetchProductMetadata, parseProductUrl } from '../stores/urlParser';
 import type { ExtractedCartItem, ParsedProductUrl } from '../stores/types';
-import { colors, radius } from '../theme/colors';
+import { radius, type ThemeColors } from '../theme/colors';
+import { useTheme } from '../theme/ThemeContext';
 import { decodeSharedCartInput } from '../utils/cartShareCodec';
 import { StoreBadge } from './StoreBadge';
 
@@ -34,6 +35,8 @@ interface AddLinkModalProps {
 
 export function AddLinkModal({ visible, initialUrl, lockedCartId, onClose }: AddLinkModalProps) {
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const storeList = useStoreList();
   const { carts, settings, addItemToCart, createCart, setPendingSharedCart } = useCarts();
   const [rawInput, setRawInput] = useState('');
@@ -231,7 +234,7 @@ export function AddLinkModal({ visible, initialUrl, lockedCartId, onClose }: Add
                     onClose();
                   }}
                 >
-                  <Ionicons name="download-outline" size={16} color="#FFFFFF" />
+                  <Ionicons name="download-outline" size={16} color={colors.primaryText} />
                   <Text style={styles.sharedCartImportBtnText}>Paylaşılan Sepeti İçe Aktar</Text>
                 </Pressable>
               </View>
@@ -382,7 +385,8 @@ export function AddLinkModal({ visible, initialUrl, lockedCartId, onClose }: Add
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
   overlay: {
     flex: 1,
     justifyContent: 'flex-end',
@@ -512,7 +516,7 @@ const styles = StyleSheet.create({
   sharedCartImportBtnText: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: colors.primaryText,
   },
   previewCard: {
     flexDirection: 'row',

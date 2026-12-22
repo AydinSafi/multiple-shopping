@@ -26,7 +26,8 @@ import {
   syncReducer,
   type SyncItemStatus,
 } from '@/sync/syncStateMachine';
-import { colors, radius } from '@/theme/colors';
+import { radius, type ThemeColors } from '@/theme/colors';
+import { useTheme } from '@/theme/ThemeContext';
 
 const STEPS = [
   { key: 'auth', label: 'Giriş' },
@@ -64,7 +65,10 @@ function getActiveStepIndex(phase: string): number {
   }
 }
 
-function getStatusIcon(status: SyncItemStatus): {
+function getStatusIcon(
+  status: SyncItemStatus,
+  colors: ThemeColors
+): {
   name: React.ComponentProps<typeof Ionicons>['name'];
   color: string;
 } {
@@ -84,10 +88,26 @@ function getStatusIcon(status: SyncItemStatus): {
 
 export default function SyncCartScreen() {
   const insets = useSafeAreaInsets();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
+  const { id, itemIds } = useLocalSearchParams<{ id: string; itemIds?: string }>();
   const { carts, settings, markCartSynced, backfillItemMetadata } = useCarts();
 
   const cart = useMemo(() => carts.find((c) => c.id === id) ?? null, [carts, id]);
+  const itemsToSync = useMemo(() => {
+    if (!cart) return [];
+    const rawIds = typeof itemIds === 'string' ? itemIds.trim() : '';
+    if (!rawIds) return cart.items;
+    const requested = new Set(
+      rawIds
+        .split(',')
+        .map((part) => part.trim())
+        .filter(Boolean)
+    );
+    if (requested.size === 0) return cart.items;
+    const filtered = cart.items.filter((item) => requested.has(item.id));
+    return filtered.length > 0 ? filtered : cart.items;
+  }, [cart, itemIds]);
   const [state, dispatch] = useReducer(syncReducer, undefined, createInitialSyncState);
   const [showWebView, setShowWebView] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
@@ -144,13 +164,13 @@ export default function SyncCartScreen() {
   useEffect(() => {
     if (!cart || startedRef.current) return;
     startedRef.current = true;
-    appendLog(`START store=${cart.store} mode=${settings.syncMode} items=${cart.items.length}`);
+    appendLog(`START store=${cart.store} mode=${settings.syncMode} items=${itemsToSync.length}`);
     dispatch({
       type: 'START_SYNC',
-      items: cart.items,
+      items: itemsToSync,
       mode: settings.syncMode,
     });
-  }, [cart, settings.syncMode, appendLog]);
+  }, [cart, itemsToSync, settings.syncMode, appendLog]);
 
   useEffect(() => {
     if (state.actionSeq === 0 && state.phase === 'idle') return;
@@ -584,9 +604,9 @@ export default function SyncCartScreen() {
                   ]}
                 >
                   {done ? (
-                    <Ionicons name="checkmark" size={12} color="#FFFFFF" />
+                    <Ionicons name="checkmark" size={12} color={colors.primaryText} />
                   ) : (
-                    <Text style={[styles.stepNum, current && { color: '#FFFFFF' }]}>
+                    <Text style={[styles.stepNum, current && { color: colors.primaryText }]}>
                       {index + 1}
                     </Text>
                   )}
@@ -672,7 +692,7 @@ export default function SyncCartScreen() {
             <Text style={styles.openAppBtnText}>
               {adapter.meta.displayName} Uygulamasında Aç
             </Text>
-            <Ionicons name="open-outline" size={17} color="#FFFFFF" />
+            <Ionicons name="open-outline" size={17} color={colors.primaryText} />
           </Pressable>
         </View>
       ) : null}
@@ -692,7 +712,7 @@ export default function SyncCartScreen() {
               usedFastAddRef.current = false;
               syncedMarkedRef.current = false;
               navigateWebView(adapter.meta.cartUrl);
-              dispatch({ type: 'START_SYNC', items: cart.items, mode: settings.syncMode });
+              dispatch({ type: 'START_SYNC', items: itemsToSync, mode: settings.syncMode });
             }}
           >
             <Text style={styles.pauseBtnGhostText}>Tekrar Dene</Text>
@@ -713,7 +733,7 @@ export default function SyncCartScreen() {
           {state.items.map((item) => {
             const status = state.itemStatuses[item.id] ?? 'pending';
             const itemMsg = state.itemMessages[item.id];
-            const icon = getStatusIcon(status);
+            const icon = getStatusIcon(status, colors);
             return (
               <View
                 key={item.id}
@@ -827,7 +847,8 @@ export default function SyncCartScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.background,
@@ -963,7 +984,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#FDE68A',
+    borderBottomColor: colors.warning + '44',
     gap: 6,
   },
   pauseTitle: {
@@ -1035,7 +1056,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
   },
   openAppBtnText: {
-    color: '#FFFFFF',
+    color: colors.primaryText,
     fontSize: 14,
     fontWeight: '600',
   },
@@ -1129,7 +1150,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
   },
   primaryBtnText: {
-    color: '#FFFFFF',
+    color: colors.primaryText,
     fontWeight: '700',
   },
 });

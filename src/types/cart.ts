@@ -57,6 +57,8 @@ export interface SavedCart {
 
 export type PriceAlertIntervalHours = 6 | 12 | 24;
 
+export type ThemeMode = 'system' | 'light' | 'dark';
+
 export interface AppSettings {
   syncMode: SyncReplaceMode;
   autoOpenStoreApp: boolean;
@@ -64,6 +66,7 @@ export interface AppSettings {
   priceDropAlertsEnabled: boolean;
   priceAlertIntervalHours: PriceAlertIntervalHours;
   favoriteStores: StoreId[];
+  themeMode: ThemeMode;
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -73,6 +76,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   priceDropAlertsEnabled: false,
   priceAlertIntervalHours: 12,
   favoriteStores: [],
+  themeMode: 'system',
 };
 
 export interface CartExportPayload {

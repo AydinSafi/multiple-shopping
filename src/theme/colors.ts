@@ -1,4 +1,38 @@
-export const colors = {
+export interface ThemeColors {
+  background: string;
+  surface: string;
+  surfaceMuted: string;
+  border: string;
+  text: string;
+  textSecondary: string;
+  textMuted: string;
+  primary: string;
+  primaryText: string;
+  accent: string;
+  accentSoft: string;
+  success: string;
+  successSoft: string;
+  warning: string;
+  warningSoft: string;
+  danger: string;
+  dangerSoft: string;
+  info: string;
+  infoSoft: string;
+  trendyol: string;
+  trendyolSoft: string;
+  trendyolmilla: string;
+  trendyolmillaSoft: string;
+  hepsiburada: string;
+  hepsiburadaSoft: string;
+  gratis: string;
+  gratisSoft: string;
+  watsons: string;
+  watsonsSoft: string;
+  amazon: string;
+  amazonSoft: string;
+}
+
+export const lightColors: ThemeColors = {
   background: '#F5F5F3',
   surface: '#FFFFFF',
   surfaceMuted: '#EFEFEA',
@@ -30,7 +64,71 @@ export const colors = {
   watsonsSoft: '#E8F6F7',
   amazon: '#232F3E',
   amazonSoft: '#EEF1F4',
-} as const;
+};
+
+export const darkColors: ThemeColors = {
+  background: '#0F0F10',
+  surface: '#1A1A1D',
+  surfaceMuted: '#252529',
+  border: '#2E2E34',
+  text: '#F5F5F4',
+  textSecondary: '#A8A8A3',
+  textMuted: '#787872',
+  primary: '#F5F5F4',
+  primaryText: '#141413',
+  accent: '#FB923C',
+  accentSoft: '#2E1E12',
+  success: '#4ADE80',
+  successSoft: '#132A1C',
+  warning: '#FBBF24',
+  warningSoft: '#2E230E',
+  danger: '#F87171',
+  dangerSoft: '#2E1518',
+  info: '#60A5FA',
+  infoSoft: '#15233B',
+  trendyol: '#FB923C',
+  trendyolSoft: '#2E1E12',
+  trendyolmilla: '#FB7185',
+  trendyolmillaSoft: '#30141C',
+  hepsiburada: '#FF7A29',
+  hepsiburadaSoft: '#2E1B10',
+  gratis: '#C084FC',
+  gratisSoft: '#261733',
+  watsons: '#2DD4BF',
+  watsonsSoft: '#112A2A',
+  amazon: '#CBD5E1',
+  amazonSoft: '#1E2530',
+};
+
+export const colors = lightColors;
+
+export function getStoreThemeColors(
+  themeColors: ThemeColors,
+  storeId: string,
+  fallbackColor: string,
+  fallbackBg: string,
+  isDark: boolean
+): { brandColor: string; brandBg: string } {
+  switch (storeId) {
+    case 'trendyol':
+      return { brandColor: themeColors.trendyol, brandBg: themeColors.trendyolSoft };
+    case 'trendyolmilla':
+      return { brandColor: themeColors.trendyolmilla, brandBg: themeColors.trendyolmillaSoft };
+    case 'hepsiburada':
+      return { brandColor: themeColors.hepsiburada, brandBg: themeColors.hepsiburadaSoft };
+    case 'gratis':
+      return { brandColor: themeColors.gratis, brandBg: themeColors.gratisSoft };
+    case 'watsons':
+      return { brandColor: themeColors.watsons, brandBg: themeColors.watsonsSoft };
+    case 'amazon':
+      return { brandColor: themeColors.amazon, brandBg: themeColors.amazonSoft };
+    default:
+      return {
+        brandColor: fallbackColor,
+        brandBg: isDark ? themeColors.surfaceMuted : fallbackBg,
+      };
+  }
+}
 
 export const radius = {
   sm: 8,

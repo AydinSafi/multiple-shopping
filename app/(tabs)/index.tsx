@@ -22,7 +22,8 @@ import { useCarts } from '@/context/CartsContext';
 import { isCartPriceStale } from '@/stores/priceChecker';
 import { useStoreList } from '@/stores/registry';
 import type { SavedCart, StoreId } from '@/types/cart';
-import { colors, radius } from '@/theme/colors';
+import { getStoreThemeColors, radius, type ThemeColors } from '@/theme/colors';
+import { useTheme } from '@/theme/ThemeContext';
 import {
   formatCompactTRY,
   formatCurrencyTRY,
@@ -36,6 +37,8 @@ type FilterValue = 'all' | StoreId;
 
 export default function CartsHomeScreen() {
   const insets = useSafeAreaInsets();
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const storeList = useStoreList();
   const {
     carts,
@@ -252,7 +255,7 @@ export default function CartsHomeScreen() {
             }}
           >
             <Text style={styles.goBtnText}>Sepete Git</Text>
-            <Ionicons name="arrow-forward" size={15} color="#FFFFFF" />
+            <Ionicons name="arrow-forward" size={15} color={colors.primaryText} />
           </Pressable>
         </View>
       </Pressable>
@@ -276,7 +279,7 @@ export default function CartsHomeScreen() {
             <Text style={styles.headerBtnGhostText}>Link</Text>
           </Pressable>
           <Pressable style={styles.headerBtnPrimary} onPress={() => setShowCreate(true)}>
-            <Ionicons name="add" size={18} color="#FFFFFF" />
+            <Ionicons name="add" size={18} color={colors.primaryText} />
             <Text style={styles.headerBtnPrimaryText}>Yeni</Text>
           </Pressable>
         </View>
@@ -301,14 +304,21 @@ export default function CartsHomeScreen() {
           const active = filter === storeMeta.id;
           const count = storeCounts[storeMeta.id] ?? 0;
           const isFav = favoriteSet.has(storeMeta.id);
+          const { brandColor, brandBg } = getStoreThemeColors(
+            colors,
+            storeMeta.id,
+            storeMeta.brandColor,
+            storeMeta.brandBg,
+            isDark
+          );
           return (
             <Pressable
               key={storeMeta.id}
               style={[
                 styles.storeFilterChip,
                 active && {
-                  borderColor: storeMeta.brandColor,
-                  backgroundColor: storeMeta.brandBg,
+                  borderColor: brandColor,
+                  backgroundColor: brandBg,
                 },
               ]}
               onPress={() => setFilter(storeMeta.id)}
@@ -319,7 +329,7 @@ export default function CartsHomeScreen() {
               <Text
                 style={[
                   styles.storeFilterCount,
-                  active && { color: storeMeta.brandColor },
+                  active && { color: brandColor },
                 ]}
               >
                 {count}
@@ -343,34 +353,111 @@ export default function CartsHomeScreen() {
             filteredCarts.length === 0 && styles.emptyListContent,
           ]}
           ListEmptyComponent={
-            <View style={styles.emptyBox}>
-              <View style={styles.emptyIconCircle}>
-                <Ionicons name="bag-outline" size={24} color={colors.textSecondary} />
+            carts.length === 0 && filter === 'all' ? (
+              <View style={styles.onboardingCard}>
+                <View style={styles.onboardingHeader}>
+                  <Text style={styles.onboardingTitle}>Sepetlerim&apos;e Hoş Geldin</Text>
+                  <Text style={styles.onboardingSubtitle}>
+                    Tüm mağazalardaki alışverişlerini tek yerden yönet
+                  </Text>
+                </View>
+
+                <View style={styles.onboardingSteps}>
+                  <View style={styles.onboardingStepRow}>
+                    <View style={styles.onboardingIconWrap}>
+                      <Ionicons name="share-social-outline" size={20} color={colors.accent} />
+                    </View>
+                    <View style={styles.onboardingStepBody}>
+                      <Text style={styles.onboardingStepTitle}>Paylaş → Sepetlerim</Text>
+                      <Text style={styles.onboardingStepDesc}>
+                        Mağaza uygulamasında beğendiğin ürünü paylaş, Sepetlerim&apos;i seç.
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.onboardingStepRow}>
+                    <View style={styles.onboardingIconWrap}>
+                      <Ionicons name="layers-outline" size={20} color={colors.accent} />
+                    </View>
+                    <View style={styles.onboardingStepBody}>
+                      <Text style={styles.onboardingStepTitle}>Çoklu Sepet Oluştur</Text>
+                      <Text style={styles.onboardingStepDesc}>
+                        Ev, giyim, hediye gibi ayrı sepetlerde fiyat ve stok takip et.
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.onboardingStepRow}>
+                    <View style={styles.onboardingIconWrap}>
+                      <Ionicons name="flash-outline" size={20} color={colors.accent} />
+                    </View>
+                    <View style={styles.onboardingStepBody}>
+                      <Text style={styles.onboardingStepTitle}>Tek Tıkla Geri Yükle</Text>
+                      <Text style={styles.onboardingStepDesc}>
+                        İstediğin sepeti tek dokunuşla mağaza sepetine aktar.
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+
+                <View style={styles.trustPill}>
+                  <Ionicons name="shield-checkmark-outline" size={15} color={colors.success} />
+                  <Text style={styles.trustPillText}>
+                    Tüm sepetleriniz yalnızca telefonunuzda saklanır.
+                  </Text>
+                </View>
+
+                <View style={styles.emptyCtas}>
+                  <Pressable
+                    style={[styles.emptyBtn, styles.actionBtnPrimary]}
+                    onPress={() => router.navigate('/(tabs)/browser')}
+                  >
+                    <Ionicons name="storefront-outline" size={17} color={colors.primaryText} />
+                    <Text style={styles.actionBtnPrimaryText}>Mağaza Bağla</Text>
+                  </Pressable>
+                  <Pressable
+                    style={[styles.emptyBtn, styles.actionBtnSecondary]}
+                    onPress={() => {
+                      setSharedUrlForModal(null);
+                      setShowAddLink(true);
+                    }}
+                  >
+                    <Ionicons name="link-outline" size={17} color={colors.primary} />
+                    <Text style={styles.actionBtnSecondaryText}>Link Yapıştır</Text>
+                  </Pressable>
+                </View>
               </View>
-              <Text style={styles.emptyTitle}>
-                {filter === 'all' ? 'Henüz kayıtlı sepetiniz yok' : 'Bu mağazada sepet yok'}
-              </Text>
-              <Text style={styles.emptySubtitle}>
-                Desteklenen mağazalardan ürün linki yapıştırarak ya da Mağazalar sekmesinden mevcut
-                sepetinizi tek tıkla kaydederek başlayın.
-              </Text>
-              <View style={styles.emptyCtas}>
-                <Pressable
-                  style={[styles.emptyBtn, styles.actionBtnPrimary]}
-                  onPress={() => setShowAddLink(true)}
-                >
-                  <Ionicons name="link-outline" size={17} color="#FFFFFF" />
-                  <Text style={styles.actionBtnPrimaryText}>Link ile Başla</Text>
-                </Pressable>
-                <Pressable
-                  style={[styles.emptyBtn, styles.actionBtnSecondary]}
-                  onPress={() => router.navigate('/(tabs)/browser')}
-                >
-                  <Ionicons name="storefront-outline" size={17} color={colors.primary} />
-                  <Text style={styles.actionBtnSecondaryText}>Mağazadan Sepeti Çek</Text>
-                </Pressable>
+            ) : (
+              <View style={styles.emptyBox}>
+                <View style={styles.emptyIconCircle}>
+                  <Ionicons name="bag-outline" size={24} color={colors.textSecondary} />
+                </View>
+                <Text style={styles.emptyTitle}>Bu mağazada sepet yok</Text>
+                <Text style={styles.emptySubtitle}>
+                  Bu mağazadan ürün linki yapıştırarak ya da Mağazalar sekmesinden mevcut sepetinizi
+                  tek tıkla kaydederek başlayın.
+                </Text>
+                <View style={styles.emptyCtas}>
+                  <Pressable
+                    style={[styles.emptyBtn, styles.actionBtnPrimary]}
+                    onPress={() => {
+                      setSharedUrlForModal(null);
+                      setShowAddLink(true);
+                    }}
+                  >
+                    <Ionicons name="link-outline" size={17} color={colors.primaryText} />
+                    <Text style={styles.actionBtnPrimaryText}>Link Yapıştır</Text>
+                  </Pressable>
+                  <Pressable
+                    style={[styles.emptyBtn, styles.actionBtnSecondary]}
+                    onPress={() => router.navigate('/(tabs)/browser')}
+                  >
+                    <Ionicons name="storefront-outline" size={17} color={colors.primary} />
+                    <Text style={styles.actionBtnSecondaryText}>Mağaza Bağla</Text>
+                  </Pressable>
+                </View>
               </View>
-            </View>
+            )
           }
         />
       )}
@@ -403,7 +490,8 @@ export default function CartsHomeScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.background,
@@ -455,7 +543,7 @@ const styles = StyleSheet.create({
   headerBtnPrimaryText: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#FFFFFF',
+    color: colors.primaryText,
   },
   filterScroll: {
     flexGrow: 0,
@@ -486,7 +574,7 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   filterTextActive: {
-    color: '#FFFFFF',
+    color: colors.primaryText,
   },
   storeFilterChip: {
     flexDirection: 'row',
@@ -509,7 +597,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
   },
   actionBtnPrimaryText: {
-    color: '#FFFFFF',
+    color: colors.primaryText,
     fontSize: 14,
     fontWeight: '600',
   },
@@ -613,7 +701,7 @@ const styles = StyleSheet.create({
   qtyChipText: {
     fontSize: 9,
     fontWeight: '600',
-    color: '#FFFFFF',
+    color: colors.primaryText,
     fontVariant: ['tabular-nums'],
   },
   moreThumbBadge: {
@@ -715,7 +803,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
   },
   goBtnText: {
-    color: '#FFFFFF',
+    color: colors.primaryText,
     fontSize: 13,
     fontWeight: '600',
   },
@@ -766,5 +854,72 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingVertical: 12,
     borderRadius: radius.md,
+  },
+  onboardingCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: 16,
+  },
+  onboardingHeader: {
+    gap: 4,
+  },
+  onboardingTitle: {
+    fontSize: 19,
+    fontWeight: '700',
+    color: colors.text,
+    letterSpacing: -0.3,
+  },
+  onboardingSubtitle: {
+    fontSize: 13,
+    color: colors.textSecondary,
+    lineHeight: 18,
+  },
+  onboardingSteps: {
+    gap: 14,
+  },
+  onboardingStepRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  onboardingIconWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: radius.md,
+    backgroundColor: colors.accentSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  onboardingStepBody: {
+    flex: 1,
+    gap: 2,
+  },
+  onboardingStepTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  onboardingStepDesc: {
+    fontSize: 12.5,
+    color: colors.textSecondary,
+    lineHeight: 18,
+  },
+  trustPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.successSoft,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: radius.md,
+  },
+  trustPillText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.success,
   },
 });

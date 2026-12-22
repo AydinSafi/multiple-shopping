@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -14,7 +14,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { CART_EMOJI_OPTIONS, type StoreId } from '../types/cart';
 import { getStoreAdapter, useStoreList } from '../stores/registry';
-import { colors, radius } from '../theme/colors';
+import { getStoreThemeColors, radius, type ThemeColors } from '../theme/colors';
+import { useTheme } from '../theme/ThemeContext';
 import { StoreIcon } from './StoreIcon';
 
 interface CreateCartModalProps {
@@ -31,6 +32,8 @@ export function CreateCartModal({
   onSubmit,
 }: CreateCartModalProps) {
   const insets = useSafeAreaInsets();
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const storeList = useStoreList();
   const [name, setName] = useState('');
   const [store, setStore] = useState<StoreId>(initialStore);
@@ -98,14 +101,21 @@ export function CreateCartModal({
           <View style={styles.storeRow}>
             {storeList.map((item) => {
               const selected = store === item.id;
+              const { brandColor, brandBg } = getStoreThemeColors(
+                colors,
+                item.id,
+                item.brandColor,
+                item.brandBg,
+                isDark
+              );
               return (
                 <Pressable
                   key={item.id}
                   style={[
                     styles.storeOption,
                     selected && {
-                      borderColor: item.brandColor,
-                      backgroundColor: item.brandBg,
+                      borderColor: brandColor,
+                      backgroundColor: brandBg,
                     },
                   ]}
                   onPress={() => setStore(item.id)}
@@ -114,7 +124,7 @@ export function CreateCartModal({
                   <Text
                     style={[
                       styles.storeOptionText,
-                      selected && { color: item.brandColor, fontWeight: '700' },
+                      selected && { color: brandColor, fontWeight: '700' },
                     ]}
                   >
                     {item.displayName}
@@ -153,7 +163,8 @@ export function CreateCartModal({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
   overlay: {
     flex: 1,
     justifyContent: 'flex-end',

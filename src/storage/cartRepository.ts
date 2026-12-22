@@ -6,6 +6,7 @@ import {
   type NewCartItemInput,
   type SavedCart,
   type StoreId,
+  type ThemeMode,
 } from '../types/cart';
 import { createId } from '../utils/id';
 import type { KeyValueStorage } from './storageDriver';
@@ -30,6 +31,13 @@ function sanitizeFavoriteStores(value: unknown): StoreId[] {
     }
   }
   return result;
+}
+
+function sanitizeThemeMode(value: unknown): ThemeMode {
+  if (value === 'light' || value === 'dark' || value === 'system') {
+    return value;
+  }
+  return DEFAULT_APP_SETTINGS.themeMode;
 }
 
 function normalizeUrlKey(url: string): string {
@@ -523,6 +531,7 @@ export class CartRepository {
         priceDropAlertsEnabled: Boolean(parsed.priceDropAlertsEnabled),
         priceAlertIntervalHours,
         favoriteStores: sanitizeFavoriteStores(parsed.favoriteStores),
+        themeMode: sanitizeThemeMode(parsed.themeMode),
       };
     } catch {
       return { ...DEFAULT_APP_SETTINGS, favoriteStores: [] };
@@ -539,6 +548,10 @@ export class CartRepository {
           partial.favoriteStores !== undefined
             ? sanitizeFavoriteStores(partial.favoriteStores)
             : current.favoriteStores,
+        themeMode:
+          partial.themeMode !== undefined
+            ? sanitizeThemeMode(partial.themeMode)
+            : current.themeMode,
       };
       await this.storage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next));
       return next;

@@ -15,7 +15,8 @@ import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useCarts } from '../context/CartsContext';
-import { colors, radius } from '../theme/colors';
+import { radius, type ThemeColors } from '../theme/colors';
+import { useTheme } from '../theme/ThemeContext';
 import type { SavedCart } from '../types/cart';
 import type { DecodedSharedCart } from '../utils/cartShareCodec';
 import { formatCurrencyTRY } from '../utils/format';
@@ -35,6 +36,8 @@ export function SharedCartImportModal({
   onImported,
 }: SharedCartImportModalProps) {
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const { importSharedCart } = useCarts();
   const [cartName, setCartName] = useState('');
   const [saving, setSaving] = useState(false);
@@ -186,7 +189,7 @@ export function SharedCartImportModal({
             onPress={() => void handleImport()}
             disabled={saving}
           >
-            <Ionicons name="add-circle-outline" size={18} color="#FFFFFF" />
+            <Ionicons name="add-circle-outline" size={18} color={colors.primaryText} />
             <Text style={styles.submitText}>
               {saving ? 'Ekleniyor...' : 'Sepetlerime Ekle'}
             </Text>
@@ -197,7 +200,8 @@ export function SharedCartImportModal({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
   overlay: {
     flex: 1,
     justifyContent: 'flex-end',
@@ -388,7 +392,7 @@ const styles = StyleSheet.create({
     opacity: 0.5,
   },
   submitText: {
-    color: '#FFFFFF',
+    color: colors.primaryText,
     fontSize: 15,
     fontWeight: '700',
   },

@@ -21,7 +21,8 @@ import { getStoreAdapter, openNativeStoreCart, useStoreList } from '@/stores/reg
 import { MOBILE_BROWSER_USER_AGENT } from '@/stores/webviewConfig';
 import type { ExtractedCartItem, WebViewBridgeMessage } from '@/stores/types';
 import type { StoreId } from '@/types/cart';
-import { colors, radius } from '@/theme/colors';
+import { radius, type ThemeColors } from '@/theme/colors';
+import { useTheme } from '@/theme/ThemeContext';
 
 type ConnectionStatus = 'unknown' | 'connected' | 'disconnected';
 
@@ -35,6 +36,8 @@ interface LoginModalState {
 
 export default function StoresScreen() {
   const insets = useSafeAreaInsets();
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const storeList = useStoreList();
   const { carts, settings, toggleFavoriteStore } = useCarts();
 
@@ -325,12 +328,12 @@ export default function StoresScreen() {
             >
               {isBusy ? (
                 <>
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <ActivityIndicator size="small" color={colors.primaryText} />
                   <Text style={styles.primaryBtnText}>Sepet Okunuyor...</Text>
                 </>
               ) : (
                 <>
-                  <Ionicons name="download-outline" size={18} color="#FFFFFF" />
+                  <Ionicons name="download-outline" size={18} color={colors.primaryText} />
                   <Text style={styles.primaryBtnText}>Mevcut Sepeti Kaydet</Text>
                 </>
               )}
@@ -359,7 +362,7 @@ export default function StoresScreen() {
               style={styles.primaryBtn}
               onPress={() => openLoginForStore(storeId, 'login')}
             >
-              <Ionicons name="log-in-outline" size={18} color="#FFFFFF" />
+              <Ionicons name="log-in-outline" size={18} color={colors.primaryText} />
               <Text style={styles.primaryBtnText}>
                 {storeMeta.displayName} Hesabına Giriş Yap
               </Text>
@@ -608,7 +611,7 @@ export default function StoresScreen() {
       {/* Non-blocking bottom Toast notification */}
       {toast ? (
         <View style={styles.toastBar}>
-          <Ionicons name="checkmark-circle" size={18} color="#4ADE80" />
+          <Ionicons name="checkmark-circle" size={18} color={isDark ? '#16A34A' : '#4ADE80'} />
           <Text style={styles.toastText} numberOfLines={1}>
             {toast.message}
           </Text>
@@ -621,7 +624,9 @@ export default function StoresScreen() {
               }}
               hitSlop={8}
             >
-              <Text style={styles.toastAction}>Görüntüle</Text>
+              <Text style={[styles.toastAction, { color: isDark ? '#C2410C' : '#FDBA74' }]}>
+                Görüntüle
+              </Text>
             </Pressable>
           ) : null}
         </View>
@@ -630,7 +635,8 @@ export default function StoresScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.background,
@@ -731,7 +737,7 @@ const styles = StyleSheet.create({
   compactLoginBtnText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#FFFFFF',
+    color: colors.primaryText,
   },
   storeName: {
     fontSize: 16,
@@ -780,7 +786,7 @@ const styles = StyleSheet.create({
     opacity: 0.7,
   },
   primaryBtnText: {
-    color: '#FFFFFF',
+    color: colors.primaryText,
     fontSize: 14,
     fontWeight: '600',
   },
@@ -907,7 +913,7 @@ const styles = StyleSheet.create({
   },
   toastText: {
     flex: 1,
-    color: '#FFFFFF',
+    color: colors.primaryText,
     fontSize: 13,
     fontWeight: '600',
   },

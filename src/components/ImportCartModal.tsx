@@ -17,7 +17,8 @@ import { useCarts } from '../context/CartsContext';
 import { getStoreAdapter } from '../stores/registry';
 import type { ExtractedCartItem } from '../stores/types';
 import type { StoreId } from '../types/cart';
-import { colors, radius } from '../theme/colors';
+import { radius, type ThemeColors } from '../theme/colors';
+import { useTheme } from '../theme/ThemeContext';
 import { StoreBadge } from './StoreBadge';
 
 interface ImportCartModalProps {
@@ -36,6 +37,8 @@ export function ImportCartModal({
   onSaved,
 }: ImportCartModalProps) {
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const { carts, settings, createCart, replaceCartItems, addItemsToCart } = useCarts();
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set());
   const [allowDiffByIndex, setAllowDiffByIndex] = useState<Record<number, boolean>>({});
@@ -319,7 +322,8 @@ export function ImportCartModal({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
   overlay: {
     flex: 1,
     justifyContent: 'flex-end',
@@ -532,7 +536,7 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
   },
   modePillTextActive: {
-    color: '#FFFFFF',
+    color: colors.primaryText,
   },
   saveBtn: {
     backgroundColor: colors.primary,

@@ -11,7 +11,7 @@ import { syncPriceDropTaskRegistration } from '@/notifications/backgroundPriceMo
 import { refreshRemoteAdapterConfig } from '@/stores/remoteConfig';
 import { decodeSharedCartInput } from '@/utils/cartShareCodec';
 import { extractSharedProductInput } from '@/utils/shareIntent';
-import { colors } from '@/theme/colors';
+import { ThemeProvider, useTheme } from '@/theme/ThemeContext';
 
 function ShareAndDeepLinkBridge() {
   const { setPendingSharedUrl, setPendingSharedCart, settings, loading } = useCarts();
@@ -147,37 +147,49 @@ function ShareAndDeepLinkBridge() {
   return null;
 }
 
+function ThemedRootNavigator() {
+  const { colors, isDark } = useTheme();
+
+  return (
+    <>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <ShareAndDeepLinkBridge />
+      <Stack
+        screenOptions={{
+          headerStyle: { backgroundColor: colors.surface },
+          headerTintColor: colors.text,
+          headerTitleStyle: { fontWeight: '700' },
+          headerShadowVisible: false,
+          contentStyle: { backgroundColor: colors.background },
+        }}
+      >
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen
+          name="cart/[id]"
+          options={{
+            title: 'Sepet Detayı',
+            headerBackTitle: 'Geri',
+          }}
+        />
+        <Stack.Screen
+          name="sync/[id]"
+          options={{
+            title: 'Sepete Aktarılıyor',
+            headerBackTitle: 'Kapat',
+          }}
+        />
+      </Stack>
+    </>
+  );
+}
+
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <CartsProvider>
-        <StatusBar style="dark" />
-        <ShareAndDeepLinkBridge />
-        <Stack
-          screenOptions={{
-            headerStyle: { backgroundColor: colors.surface },
-            headerTintColor: colors.text,
-            headerTitleStyle: { fontWeight: '700' },
-            headerShadowVisible: false,
-            contentStyle: { backgroundColor: colors.background },
-          }}
-        >
-          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-          <Stack.Screen
-            name="cart/[id]"
-            options={{
-              title: 'Sepet Detayı',
-              headerBackTitle: 'Geri',
-            }}
-          />
-          <Stack.Screen
-            name="sync/[id]"
-            options={{
-              title: 'Sepete Aktarılıyor',
-              headerBackTitle: 'Kapat',
-            }}
-          />
-        </Stack>
+        <ThemeProvider>
+          <ThemedRootNavigator />
+        </ThemeProvider>
       </CartsProvider>
     </SafeAreaProvider>
   );

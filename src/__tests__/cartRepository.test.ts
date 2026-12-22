@@ -523,4 +523,34 @@ describe('CartRepository', () => {
     );
     expect((await repo.getSettings()).favoriteStores).toEqual([]);
   });
+
+  it('defaults, persists, and sanitizes themeMode in getSettings and updateSettings', async () => {
+    const storage = createMemoryStorage();
+    const repo = new CartRepository(storage);
+
+    expect(DEFAULT_APP_SETTINGS.themeMode).toBe('system');
+    expect((await repo.getSettings()).themeMode).toBe('system');
+
+    const darkSettings = await repo.updateSettings({ themeMode: 'dark' });
+    expect(darkSettings.themeMode).toBe('dark');
+    expect((await repo.getSettings()).themeMode).toBe('dark');
+
+    const lightSettings = await repo.updateSettings({ themeMode: 'light' });
+    expect(lightSettings.themeMode).toBe('light');
+    expect((await repo.getSettings()).themeMode).toBe('light');
+
+    // Invalid value passed to updateSettings falls back to 'system'
+    const sanitizedUpdate = await repo.updateSettings({
+      themeMode: 'sepia' as unknown as 'system',
+    });
+    expect(sanitizedUpdate.themeMode).toBe('system');
+    expect((await repo.getSettings()).themeMode).toBe('system');
+
+    // Corrupt/invalid value in raw storage falls back to 'system' on getSettings
+    await storage.setItem(
+      'multiple_shopping:settings:v1',
+      JSON.stringify({ themeMode: 'midnight' })
+    );
+    expect((await repo.getSettings()).themeMode).toBe('system');
+  });
 });

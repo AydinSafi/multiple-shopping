@@ -24,7 +24,8 @@ import { useCarts } from '@/context/CartsContext';
 import { isCartPriceStale } from '@/stores/priceChecker';
 import { getStoreAdapter, openNativeStoreCart } from '@/stores/registry';
 import { CART_EMOJI_OPTIONS, type CartItem } from '@/types/cart';
-import { colors, radius } from '@/theme/colors';
+import { radius, type ThemeColors } from '@/theme/colors';
+import { useTheme } from '@/theme/ThemeContext';
 import { buildSharedCartMessage } from '@/utils/cartShareCodec';
 import {
   formatCompactTRY,
@@ -39,6 +40,8 @@ import {
 export default function CartDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const {
     carts,
     renameCart,
@@ -68,6 +71,70 @@ export default function CartDetailScreen() {
   const [showRename, setShowRename] = useState(false);
   const [renameText, setRenameText] = useState('');
   const [renameEmoji, setRenameEmoji] = useState<string>(CART_EMOJI_OPTIONS[0]);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(
+    () => new Set(cart?.items.map((item) => item.id) ?? [])
+  );
+  const knownItemIdsRef = useRef<Set<string>>(
+    new Set(cart?.items.map((item) => item.id) ?? [])
+  );
+  const lastCartIdRef = useRef<string | null>(cart?.id ?? null);
+
+  useEffect(() => {
+    if (!cart) {
+      knownItemIdsRef.current = new Set();
+      lastCartIdRef.current = null;
+      setSelectedIds(new Set());
+      return;
+    }
+
+    const currentIds = new Set(cart.items.map((item) => item.id));
+    if (lastCartIdRef.current !== cart.id) {
+      lastCartIdRef.current = cart.id;
+      knownItemIdsRef.current = currentIds;
+      setSelectedIds(new Set(currentIds));
+      return;
+    }
+
+    const prevKnown = knownItemIdsRef.current;
+    setSelectedIds((prevSelected) => {
+      const next = new Set<string>();
+      for (const itemId of currentIds) {
+        if (prevSelected.has(itemId) || !prevKnown.has(itemId)) {
+          next.add(itemId);
+        }
+      }
+      return next;
+    });
+    knownItemIdsRef.current = currentIds;
+  }, [cart?.id, cart?.items]);
+
+  const selectedItems = useMemo(() => {
+    if (!cart) return [];
+    return cart.items.filter((item) => selectedIds.has(item.id));
+  }, [cart, selectedIds]);
+
+  const allSelected = Boolean(cart && cart.items.length > 0 && selectedItems.length === cart.items.length);
+
+  const toggleItemSelected = (itemId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(itemId)) {
+        next.delete(itemId);
+      } else {
+        next.add(itemId);
+      }
+      return next;
+    });
+  };
+
+  const handleToggleSelectAll = () => {
+    if (!cart) return;
+    if (allSelected) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(cart.items.map((item) => item.id)));
+    }
+  };
 
   if (!cart) {
     return (
@@ -82,8 +149,9 @@ export default function CartDetailScreen() {
 
   const adapter = getStoreAdapter(cart.store);
   const totalQty = getCartTotalQuantity(cart.items);
-  const { total, pricedItemCount } = getCartEstimatedTotal(cart.items);
-  const comparison = getCartSavedPriceComparison(cart.items);
+  const selectedTotalQty = getCartTotalQuantity(selectedItems);
+  const { total, pricedItemCount } = getCartEstimatedTotal(selectedItems);
+  const comparison = getCartSavedPriceComparison(selectedItems);
   const showFooterDiff = comparison.hasBaseline && Math.abs(comparison.diff) >= 1;
 
   const handleRenameOpen = () => {
@@ -172,7 +240,20 @@ export default function CartDetailScreen() {
       Alert.alert('Sepet Boş', 'Lütfen önce sepete en az bir ürün ekleyin.');
       return;
     }
-    router.push(`/sync/${cart.id}`);
+    if (selectedItems.length === 0) {
+      return;
+    }
+    if (allSelected) {
+      router.push(`/sync/${cart.id}`);
+    } else {
+      router.push({
+        pathname: '/sync/[id]',
+        params: {
+          id: cart.id,
+          itemIds: selectedItems.map((i) => i.id).join(','),
+        },
+      });
+    }
   };
 
   const renderItem = ({ item }: { item: CartItem }) => {
@@ -190,8 +271,24 @@ export default function CartDetailScreen() {
       item.currentMerchantName?.trim() ||
       (item.currentMerchantId ? `Satıcı #${item.currentMerchantId}` : null);
 
+    const isSelected = selectedIds.has(item.id);
+
     return (
-      <View style={styles.itemCard}>
+      <View style={[styles.itemCard, !isSelected && styles.itemCardUnselected]}>
+        <Pressable
+          style={styles.checkboxBtn}
+          onPress={() => toggleItemSelected(item.id)}
+          hitSlop={8}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: isSelected }}
+          accessibilityLabel={isSelected ? 'Ürünü seçimden çıkar' : 'Ürünü seç'}
+        >
+          <Ionicons
+            name={isSelected ? 'checkbox' : 'square-outline'}
+            size={22}
+            color={isSelected ? colors.primary : colors.textMuted}
+          />
+        </Pressable>
         {item.imageUrl ? (
           <Image
             source={{ uri: item.imageUrl }}
@@ -418,7 +515,7 @@ export default function CartDetailScreen() {
                 style={[styles.addBtn, styles.addBtnPrimary]}
                 onPress={() => setShowAddLink(true)}
               >
-                <Ionicons name="link-outline" size={17} color="#FFFFFF" />
+                <Ionicons name="link-outline" size={17} color={colors.primaryText} />
                 <Text style={styles.addBtnPrimaryText}>Link ile Ürün Ekle</Text>
               </Pressable>
               <Pressable
@@ -429,6 +526,28 @@ export default function CartDetailScreen() {
                 <Text style={styles.addBtnSecondaryText}>Uygulamayı Aç</Text>
               </Pressable>
             </View>
+
+            {cart.items.length > 0 ? (
+              <View style={styles.selectionBar}>
+                <Pressable
+                  style={styles.selectAllBtn}
+                  onPress={handleToggleSelectAll}
+                  hitSlop={8}
+                >
+                  <Ionicons
+                    name={allSelected ? 'checkbox' : 'square-outline'}
+                    size={18}
+                    color={allSelected ? colors.primary : colors.textSecondary}
+                  />
+                  <Text style={styles.selectAllText}>
+                    {allSelected ? 'Seçimi Temizle' : 'Tümünü Seç'}
+                  </Text>
+                </Pressable>
+                <Text style={styles.selectionCountText}>
+                  {selectedItems.length}/{cart.items.length} seçili
+                </Text>
+              </View>
+            ) : null}
           </View>
         }
         ListEmptyComponent={
@@ -451,10 +570,18 @@ export default function CartDetailScreen() {
         <View style={styles.footerInfoBlock}>
           <View style={styles.footerInfo}>
             <Text style={styles.footerLabel}>
-              {pricedItemCount > 0 ? 'Tahmini Toplam' : `${totalQty} adet ürün`}
+              {selectedItems.length === 0
+                ? 'Ürün seçilmedi'
+                : pricedItemCount > 0
+                  ? 'Tahmini Toplam'
+                  : `${selectedTotalQty} adet ürün`}
             </Text>
             <Text style={styles.footerValue}>
-              {pricedItemCount > 0 ? formatCurrencyTRY(total) : 'Aktarıma hazır'}
+              {selectedItems.length === 0
+                ? '—'
+                : pricedItemCount > 0
+                  ? formatCurrencyTRY(total)
+                  : 'Aktarıma hazır'}
             </Text>
           </View>
           {showFooterDiff ? (
@@ -472,14 +599,17 @@ export default function CartDetailScreen() {
         <Pressable
           style={[
             styles.syncBtn,
-            cart.items.length === 0 && styles.syncBtnDisabled,
+            selectedItems.length === 0 && styles.syncBtnDisabled,
           ]}
+          disabled={selectedItems.length === 0}
           onPress={handleStartSync}
         >
           <Text style={styles.syncBtnText} numberOfLines={1}>
-            Sepete Git ({adapter.meta.displayName}&apos;da Aç)
+            {allSelected || selectedItems.length === 0
+              ? 'Sepete Aktar'
+              : `Seçili (${selectedItems.length}) Aktar`}
           </Text>
-          <Ionicons name="arrow-forward" size={17} color="#FFFFFF" />
+          <Ionicons name="arrow-forward" size={17} color={colors.primaryText} />
         </Pressable>
       </View>
 
@@ -544,7 +674,8 @@ export default function CartDetailScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.background,
@@ -630,7 +761,7 @@ const styles = StyleSheet.create({
   addBtnPrimaryText: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#FFFFFF',
+    color: colors.primaryText,
   },
   addBtnSecondary: {
     backgroundColor: colors.surface,
@@ -642,9 +773,32 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: colors.primary,
   },
+  selectionBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 4,
+    paddingTop: 2,
+  },
+  selectAllBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  selectAllText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  selectionCountText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textSecondary,
+    fontVariant: ['tabular-nums'],
+  },
   itemCard: {
     flexDirection: 'row',
-    gap: 12,
+    gap: 10,
     backgroundColor: colors.surface,
     borderRadius: radius.lg,
     padding: 12,
@@ -655,6 +809,13 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
     shadowOffset: { width: 0, height: 1 },
     elevation: 1,
+  },
+  itemCardUnselected: {
+    opacity: 0.58,
+  },
+  checkboxBtn: {
+    paddingTop: 2,
+    alignSelf: 'flex-start',
   },
   itemImage: {
     width: 72,
@@ -693,7 +854,7 @@ const styles = StyleSheet.create({
     textDecorationLine: 'line-through',
   },
   merchantChangedPill: {
-    backgroundColor: '#FEF3C7',
+    backgroundColor: colors.warningSoft,
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: radius.pill,
@@ -701,7 +862,7 @@ const styles = StyleSheet.create({
   merchantChangedPillText: {
     fontSize: 11,
     fontWeight: '600',
-    color: '#92400E',
+    color: colors.warning,
   },
   itemMetaRow: {
     flexDirection: 'row',
@@ -916,7 +1077,7 @@ const styles = StyleSheet.create({
     opacity: 0.45,
   },
   syncBtnText: {
-    color: '#FFFFFF',
+    color: colors.primaryText,
     fontSize: 15,
     fontWeight: '600',
   },
@@ -939,7 +1100,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
   },
   backBtnText: {
-    color: '#FFFFFF',
+    color: colors.primaryText,
     fontWeight: '700',
   },
   modalOverlay: {
@@ -1019,6 +1180,6 @@ const styles = StyleSheet.create({
   },
   renameSaveText: {
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: colors.primaryText,
   },
 });

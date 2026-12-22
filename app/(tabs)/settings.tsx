@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -29,11 +29,18 @@ import {
   refreshRemoteAdapterConfig,
   type RemoteConfigStatus,
 } from '@/stores/remoteConfig';
-import type { PriceAlertIntervalHours, SyncReplaceMode } from '@/types/cart';
-import { colors, radius } from '@/theme/colors';
+import type { PriceAlertIntervalHours, SyncReplaceMode, ThemeMode } from '@/types/cart';
+import { radius, type ThemeColors } from '@/theme/colors';
+import { useTheme } from '@/theme/ThemeContext';
 import { decodeSharedCartInput } from '@/utils/cartShareCodec';
 
 const INTERVAL_OPTIONS: PriceAlertIntervalHours[] = [6, 12, 24];
+
+const THEME_OPTIONS: { value: ThemeMode; label: string; icon: React.ComponentProps<typeof Ionicons>['name'] }[] = [
+  { value: 'system', label: 'Sistem', icon: 'phone-portrait-outline' },
+  { value: 'light', label: 'Açık', icon: 'sunny-outline' },
+  { value: 'dark', label: 'Koyu', icon: 'moon-outline' },
+];
 
 function formatLastCheckedAt(iso: string | null): string {
   if (!iso) return 'Henüz kontrol edilmedi';
@@ -64,6 +71,8 @@ function formatConfigSource(source: RemoteConfigStatus['source']): string {
 
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const {
     settings,
     updateSettings,
@@ -242,6 +251,40 @@ export default function SettingsScreen() {
         <Text style={styles.headerTitle}>Ayarlar</Text>
       </View>
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+      <Text style={styles.sectionTitle}>Görünüm (Tema)</Text>
+      <View style={styles.card}>
+        <View style={styles.themePickerContainer}>
+          <View style={styles.themeSegmentRow}>
+            {THEME_OPTIONS.map((opt) => {
+              const selected = settings.themeMode === opt.value;
+              return (
+                <Pressable
+                  key={opt.value}
+                  style={[styles.themeSegmentBtn, selected && styles.themeSegmentBtnActive]}
+                  onPress={() => {
+                    void updateSettings({ themeMode: opt.value });
+                  }}
+                >
+                  <Ionicons
+                    name={opt.icon}
+                    size={15}
+                    color={selected ? colors.primaryText : colors.textSecondary}
+                  />
+                  <Text
+                    style={[
+                      styles.themeSegmentText,
+                      selected && styles.themeSegmentTextActive,
+                    ]}
+                  >
+                    {opt.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      </View>
+
       <Text style={styles.sectionTitle}>Sepet Aktarım Davranışı</Text>
       <View style={styles.card}>
         <Pressable
@@ -505,7 +548,8 @@ export default function SettingsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.background,
@@ -706,6 +750,36 @@ const styles = StyleSheet.create({
   sheetBtnPrimaryText: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#FFFFFF',
+    color: colors.primaryText,
+  },
+  themePickerContainer: {
+    padding: 10,
+  },
+  themeSegmentRow: {
+    flexDirection: 'row',
+    gap: 6,
+    backgroundColor: colors.background,
+    padding: 4,
+    borderRadius: radius.md,
+  },
+  themeSegmentBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 9,
+    borderRadius: radius.sm,
+  },
+  themeSegmentBtnActive: {
+    backgroundColor: colors.primary,
+  },
+  themeSegmentText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  themeSegmentTextActive: {
+    color: colors.primaryText,
   },
 });
