@@ -69,6 +69,11 @@ export type WebViewBridgeMessage =
       challengeDetected?: boolean;
       addedAllQuantity?: boolean;
       message?: string;
+      enrichedItem?: {
+        imageUrl?: string;
+        priceValue?: number;
+        priceText?: string;
+      };
     }
   | {
       type: 'fast_add_fallback';

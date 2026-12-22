@@ -22,6 +22,7 @@ import { getStoreAdapter, useStoreList } from '../stores/registry';
 import { fetchProductMetadata, parseProductUrl } from '../stores/urlParser';
 import type { ExtractedCartItem, ParsedProductUrl } from '../stores/types';
 import { colors, radius } from '../theme/colors';
+import { decodeSharedCartInput } from '../utils/cartShareCodec';
 import { StoreBadge } from './StoreBadge';
 
 interface AddLinkModalProps {
@@ -34,7 +35,7 @@ interface AddLinkModalProps {
 export function AddLinkModal({ visible, initialUrl, lockedCartId, onClose }: AddLinkModalProps) {
   const insets = useSafeAreaInsets();
   const storeList = useStoreList();
-  const { carts, settings, addItemToCart, createCart } = useCarts();
+  const { carts, settings, addItemToCart, createCart, setPendingSharedCart } = useCarts();
   const [rawInput, setRawInput] = useState('');
   const [quantity, setQuantity] = useState(1);
   const [allowDifferentMerchant, setAllowDifferentMerchant] = useState(
@@ -46,9 +47,14 @@ export function AddLinkModal({ visible, initialUrl, lockedCartId, onClose }: Add
   const [saving, setSaving] = useState(false);
   const [meta, setMeta] = useState<Partial<ExtractedCartItem>>({});
 
+  const decodedSharedCart = useMemo(
+    () => (lockedCartId ? null : decodeSharedCartInput(rawInput)),
+    [rawInput, lockedCartId]
+  );
+
   const parsed: ParsedProductUrl | null = useMemo(
-    () => parseProductUrl(rawInput),
-    [rawInput, storeList]
+    () => (decodedSharedCart ? null : parseProductUrl(rawInput)),
+    [rawInput, storeList, decodedSharedCart]
   );
 
   const supportedStoreNames = useMemo(
@@ -202,12 +208,39 @@ export function AddLinkModal({ visible, initialUrl, lockedCartId, onClose }: Add
               autoCorrect={false}
             />
 
-            {rawInput.trim().length > 0 && !parsed ? (
+            {decodedSharedCart ? (
+              <View style={styles.sharedCartBanner}>
+                <View style={styles.sharedCartBannerHeader}>
+                  <Text style={styles.sharedCartBannerEmoji}>
+                    {decodedSharedCart.emoji ?? '🛒'}
+                  </Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.sharedCartBannerTitle} numberOfLines={1}>
+                      {decodedSharedCart.name}
+                    </Text>
+                    <Text style={styles.sharedCartBannerSub}>
+                      Paylaşılan sepet algılandı • {decodedSharedCart.items.length} ürün
+                    </Text>
+                  </View>
+                  <StoreBadge store={decodedSharedCart.store} compact />
+                </View>
+                <Pressable
+                  style={styles.sharedCartImportBtn}
+                  onPress={() => {
+                    setPendingSharedCart(decodedSharedCart);
+                    onClose();
+                  }}
+                >
+                  <Ionicons name="download-outline" size={16} color="#FFFFFF" />
+                  <Text style={styles.sharedCartImportBtnText}>Paylaşılan Sepeti İçe Aktar</Text>
+                </Pressable>
+              </View>
+            ) : rawInput.trim().length > 0 && !parsed ? (
               <View style={styles.warnBox}>
                 <Ionicons name="alert-circle-outline" size={16} color={colors.warning} />
                 <Text style={styles.warnText}>
-                  Desteklenen bir mağaza ürün linki algılanamadı. Desteklenen mağazalar:{' '}
-                  {supportedStoreNames}.
+                  Desteklenen bir mağaza ürün linki veya sepet paylaşım kodu algılanamadı.
+                  Desteklenen mağazalar: {supportedStoreNames}.
                 </Text>
               </View>
             ) : null}
@@ -439,6 +472,47 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 12,
     color: colors.warning,
+  },
+  sharedCartBanner: {
+    marginTop: 12,
+    padding: 12,
+    borderRadius: radius.md,
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    gap: 10,
+  },
+  sharedCartBannerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  sharedCartBannerEmoji: {
+    fontSize: 22,
+  },
+  sharedCartBannerTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  sharedCartBannerSub: {
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginTop: 2,
+  },
+  sharedCartImportBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: colors.primary,
+    paddingVertical: 10,
+    borderRadius: radius.sm,
+  },
+  sharedCartImportBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
   previewCard: {
     flexDirection: 'row',

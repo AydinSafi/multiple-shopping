@@ -55,16 +55,22 @@ export interface SavedCart {
   lastPriceCheckedAt?: string | null;
 }
 
+export type PriceAlertIntervalHours = 6 | 12 | 24;
+
 export interface AppSettings {
   syncMode: SyncReplaceMode;
   autoOpenStoreApp: boolean;
   allowDifferentMerchant: boolean;
+  priceDropAlertsEnabled: boolean;
+  priceAlertIntervalHours: PriceAlertIntervalHours;
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   syncMode: 'replace',
   autoOpenStoreApp: false,
   allowDifferentMerchant: false,
+  priceDropAlertsEnabled: false,
+  priceAlertIntervalHours: 12,
 };
 
 export interface CartExportPayload {

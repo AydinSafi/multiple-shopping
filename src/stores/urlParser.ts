@@ -303,13 +303,19 @@ function extractMetaContent(html: string, property: string): string | null {
   return match ? decodeHtmlEntities(match[1].trim()) : null;
 }
 
+function normalizeImageUrl(raw?: string | null): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim().replace(/\{size\}|##size##/gi, '500');
+  if (!trimmed || trimmed.startsWith('data:')) return undefined;
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed;
+  if (trimmed.startsWith('//')) return `https:${trimmed}`;
+  return undefined;
+}
+
 function extractImageFromJsonLd(raw: unknown): string | undefined {
   if (!raw) return undefined;
   if (typeof raw === 'string') {
-    const trimmed = raw.trim();
-    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed;
-    if (trimmed.startsWith('//')) return `https:${trimmed}`;
-    return undefined;
+    return normalizeImageUrl(raw);
   }
   if (Array.isArray(raw)) {
     for (const item of raw) {
@@ -398,7 +404,9 @@ export async function fetchProductMetadata(
     const html = await response.text();
     const jsonLd = extractJsonLdProduct(html);
     const ogTitle = extractMetaContent(html, 'og:title');
-    const ogImage = extractMetaContent(html, 'og:image');
+    const ogImage =
+      normalizeImageUrl(extractMetaContent(html, 'og:image')) ??
+      normalizeImageUrl(extractMetaContent(html, 'twitter:image'));
     const titleTagMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
     const rawPriceMeta =
       extractMetaContent(html, 'product:price:amount') ??

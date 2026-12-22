@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -14,16 +14,42 @@ import {
   View,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
+import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useCarts } from '@/context/CartsContext';
+import {
+  disablePriceDropAlerts,
+  enablePriceDropAlerts,
+  getLastPriceAlertCheckAt,
+  runPriceAlertCheckNow,
+} from '@/notifications/backgroundPriceMonitor';
 import {
   getRemoteConfigStatus,
   refreshRemoteAdapterConfig,
   type RemoteConfigStatus,
 } from '@/stores/remoteConfig';
-import type { SyncReplaceMode } from '@/types/cart';
+import type { PriceAlertIntervalHours, SyncReplaceMode } from '@/types/cart';
 import { colors, radius } from '@/theme/colors';
+import { decodeSharedCartInput } from '@/utils/cartShareCodec';
+
+const INTERVAL_OPTIONS: PriceAlertIntervalHours[] = [6, 12, 24];
+
+function formatLastCheckedAt(iso: string | null): string {
+  if (!iso) return 'Henüz kontrol edilmedi';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return 'Henüz kontrol edilmedi';
+  try {
+    return date.toLocaleString('tr-TR', {
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return iso;
+  }
+}
 
 function formatConfigSource(source: RemoteConfigStatus['source']): string {
   switch (source) {
@@ -38,13 +64,105 @@ function formatConfigSource(source: RemoteConfigStatus['source']): string {
 
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
-  const { settings, updateSettings, exportBackupJson, importBackupJson, carts } = useCarts();
+  const {
+    settings,
+    updateSettings,
+    exportBackupJson,
+    importBackupJson,
+    importSharedCart,
+    carts,
+    refresh,
+  } = useCarts();
   const [showImportModal, setShowImportModal] = useState(false);
   const [backupInput, setBackupInput] = useState('');
   const [configStatus, setConfigStatus] = useState<RemoteConfigStatus>(() =>
     getRemoteConfigStatus()
   );
   const [refreshingConfig, setRefreshingConfig] = useState(false);
+  const [togglingAlerts, setTogglingAlerts] = useState(false);
+  const [checkingPricesNow, setCheckingPricesNow] = useState(false);
+  const [lastPriceCheckAt, setLastPriceCheckAt] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void getLastPriceAlertCheckAt().then((ts) => {
+      if (active) setLastPriceCheckAt(ts);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleTogglePriceDropAlerts = async (nextEnabled: boolean) => {
+    if (togglingAlerts) return;
+    setTogglingAlerts(true);
+    try {
+      if (!nextEnabled) {
+        await disablePriceDropAlerts();
+        await updateSettings({ priceDropAlertsEnabled: false });
+        return;
+      }
+
+      const result = await enablePriceDropAlerts(settings.priceAlertIntervalHours);
+      if (!result.granted) {
+        await updateSettings({ priceDropAlertsEnabled: false });
+        Alert.alert(
+          'Bildirim İzni Gerekli',
+          'Fiyat düşüşü ve stok bildirimleri için cihaz ayarlarından bildirim iznine onay vermeniz gerekiyor.'
+        );
+        return;
+      }
+
+      await updateSettings({ priceDropAlertsEnabled: true });
+    } finally {
+      setTogglingAlerts(false);
+    }
+  };
+
+  const handleIntervalChange = async (hours: PriceAlertIntervalHours) => {
+    if (settings.priceAlertIntervalHours === hours) return;
+    await updateSettings({ priceAlertIntervalHours: hours });
+    if (settings.priceDropAlertsEnabled) {
+      await enablePriceDropAlerts(hours);
+    }
+  };
+
+  const handleCheckPricesNow = async () => {
+    if (checkingPricesNow) return;
+    setCheckingPricesNow(true);
+    try {
+      const result = await runPriceAlertCheckNow();
+      setLastPriceCheckAt(result.checkedAt);
+      await refresh();
+
+      if (result.checkedItemsCount === 0) {
+        Alert.alert('Kontrol Tamamlandı', 'Kontrol edilecek kayıtlı ürün bulunamadı.');
+        return;
+      }
+
+      const dropCount = result.alerts.filter((a) => a.type === 'price_drop').length;
+      const restockCount = result.alerts.filter((a) => a.type === 'back_in_stock').length;
+
+      if (result.alerts.length === 0) {
+        Alert.alert(
+          'Kontrol Tamamlandı',
+          `${result.checkedItemsCount} ürün kontrol edildi. Yeni indirim veya stok değişikliği bulunmadı.`
+        );
+      } else {
+        const parts: string[] = [];
+        if (dropCount > 0) parts.push(`${dropCount} üründe fiyat düşüşü`);
+        if (restockCount > 0) parts.push(`${restockCount} ürün tekrar stokta`);
+        Alert.alert(
+          'Yeni Güncelleme Bulundu',
+          `${result.checkedItemsCount} ürün kontrol edildi: ${parts.join(', ')}.`
+        );
+      }
+    } catch {
+      Alert.alert('Hata', 'Fiyat kontrolü sırasında bir hata oluştu.');
+    } finally {
+      setCheckingPricesNow(false);
+    }
+  };
 
   const handleRefreshRemoteConfig = async () => {
     if (refreshingConfig) return;
@@ -82,8 +200,34 @@ export default function SettingsScreen() {
   };
 
   const handleImport = async () => {
+    const trimmed = backupInput.trim();
+    if (!trimmed) {
+      Alert.alert('Hata', 'Lütfen JSON yedeği veya paylaşım kodu yapıştırın.');
+      return;
+    }
+
+    const decodedShared = decodeSharedCartInput(trimmed);
+    if (decodedShared) {
+      try {
+        const created = await importSharedCart(decodedShared);
+        setBackupInput('');
+        setShowImportModal(false);
+        Alert.alert(
+          'Sepet İçe Aktarıldı',
+          `"${created.name}" (${created.items.length} ürün) sepetlerinize eklendi.`,
+          [
+            { text: 'Tamam', style: 'cancel' },
+            { text: 'Sepeti Aç', onPress: () => router.push(`/cart/${created.id}`) },
+          ]
+        );
+      } catch (e) {
+        Alert.alert('Hata', e instanceof Error ? e.message : 'Paylaşılan sepet içe aktarılamadı.');
+      }
+      return;
+    }
+
     try {
-      const result = await importBackupJson(backupInput.trim());
+      const result = await importBackupJson(trimmed);
       setBackupInput('');
       setShowImportModal(false);
       Alert.alert('İçe Aktarıldı', `${result.importedCount} sepet başarıyla geri yüklendi.`);
@@ -175,6 +319,92 @@ export default function SettingsScreen() {
         </View>
       </View>
 
+      <Text style={styles.sectionTitle}>İndirim & Stok Takibi</Text>
+      <View style={styles.card}>
+        <View style={styles.switchRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.optionTitle}>İndirim ve stok bildirimleri</Text>
+            <Text style={styles.optionDesc}>
+              Kayıtlı ürünlerinizin fiyatı düştüğünde veya tekrar stoğa girdiğinde bildirim alın.
+            </Text>
+          </View>
+          <Switch
+            value={settings.priceDropAlertsEnabled}
+            disabled={togglingAlerts}
+            onValueChange={(value) => {
+              void handleTogglePriceDropAlerts(value);
+            }}
+            trackColor={{ false: colors.border, true: colors.primary }}
+          />
+        </View>
+
+        {settings.priceDropAlertsEnabled && (
+          <>
+            <View style={styles.divider} />
+            <View style={styles.intervalContainer}>
+              <Text style={styles.optionTitle}>Kontrol Sıklığı</Text>
+              <View style={styles.intervalRow}>
+                {INTERVAL_OPTIONS.map((hours) => {
+                  const selected = settings.priceAlertIntervalHours === hours;
+                  return (
+                    <Pressable
+                      key={hours}
+                      style={[styles.intervalChip, selected && styles.intervalChipSelected]}
+                      onPress={() => {
+                        void handleIntervalChange(hours);
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.intervalChipText,
+                          selected && styles.intervalChipTextSelected,
+                        ]}
+                      >
+                        {hours} saat
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          </>
+        )}
+
+        <View style={styles.divider} />
+
+        <Pressable
+          style={styles.actionRow}
+          onPress={() => {
+            void handleCheckPricesNow();
+          }}
+          disabled={checkingPricesNow}
+        >
+          <Ionicons name="notifications-outline" size={20} color={colors.primary} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.optionTitle}>Şimdi Kontrol Et</Text>
+            <Text style={[styles.optionDesc, styles.tabular]}>
+              Son kontrol: {formatLastCheckedAt(lastPriceCheckAt)}
+            </Text>
+          </View>
+          {checkingPricesNow ? (
+            <ActivityIndicator size="small" color={colors.primary} />
+          ) : (
+            <Ionicons name="refresh" size={18} color={colors.textMuted} />
+          )}
+        </Pressable>
+
+        <View style={styles.divider} />
+
+        <View style={styles.infoNoteBox}>
+          <Ionicons name="battery-charging-outline" size={16} color={colors.textMuted} />
+          <Text style={styles.infoNoteText}>
+            Android ve iOS bu kontrolü arka planda günde 1-2 kez birkaç saniyeliğine çalıştırır;
+            pil tüketimini artırmaz. Trendyol, TrendyolMilla ve Watsons ürünleri doğrudan API ile
+            hızlı kontrol edilir.
+          </Text>
+        </View>
+      </View>
+
       <Text style={styles.sectionTitle}>Yedekleme</Text>
       <View style={styles.card}>
         <Pressable style={styles.actionRow} onPress={handleExport}>
@@ -193,8 +423,10 @@ export default function SettingsScreen() {
         <Pressable style={styles.actionRow} onPress={() => setShowImportModal(true)}>
           <Ionicons name="download-outline" size={20} color={colors.primary} />
           <View style={{ flex: 1 }}>
-            <Text style={styles.optionTitle}>Yedekten Geri Yükle (JSON)</Text>
-            <Text style={styles.optionDesc}>JSON yedeğini yapıştırarak geri yükleyin.</Text>
+            <Text style={styles.optionTitle}>Yedekten Geri Yükle / Kod İçe Aktar</Text>
+            <Text style={styles.optionDesc}>
+              JSON yedeği veya paylaşılan sepet mesajını (SPT2: / SPT1:) yapıştırarak içe aktarın.
+            </Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
         </Pressable>
@@ -237,11 +469,11 @@ export default function SettingsScreen() {
           <Pressable style={styles.backdrop} onPress={() => setShowImportModal(false)} />
           <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) + 16 }]}>
             <View style={styles.dragHandle} />
-            <Text style={styles.sheetTitle}>JSON Yedeği İçe Aktar</Text>
+            <Text style={styles.sheetTitle}>Yedek veya Paylaşılan Sepet İçe Aktar</Text>
             <TextInput
               value={backupInput}
               onChangeText={setBackupInput}
-              placeholder='{"version": 1, "carts": [...]}'
+              placeholder='JSON yedeği veya SPT2:... paylaşım mesajı yapıştırın'
               placeholderTextColor={colors.textMuted}
               multiline
               style={styles.jsonInput}
@@ -353,6 +585,49 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     padding: 14,
+  },
+  intervalContainer: {
+    padding: 14,
+    gap: 10,
+  },
+  intervalRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  intervalChip: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.background,
+    alignItems: 'center',
+  },
+  intervalChipSelected: {
+    borderColor: colors.primary,
+    backgroundColor: colors.primary + '14',
+  },
+  intervalChipText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  intervalChipTextSelected: {
+    color: colors.primary,
+  },
+  infoNoteBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    backgroundColor: colors.surfaceMuted + '60',
+  },
+  infoNoteText: {
+    flex: 1,
+    fontSize: 11.5,
+    color: colors.textSecondary,
+    lineHeight: 16,
   },
   privacyFootnote: {
     marginTop: 28,

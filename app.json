@@ -10,6 +10,10 @@
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
+        "UIBackgroundModes": [
+          "fetch",
+          "processing"
+        ],
         "LSApplicationQueriesSchemes": [
           "ty",
           "trendyol",
@@ -36,6 +40,8 @@
       "expo-router",
       "expo-status-bar",
       "expo-image",
+      "expo-background-task",
+      "expo-notifications",
       [
         "expo-share-intent",
         {

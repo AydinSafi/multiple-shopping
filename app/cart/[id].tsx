@@ -7,6 +7,7 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -22,8 +23,9 @@ import { StoreBadge } from '@/components/StoreBadge';
 import { useCarts } from '@/context/CartsContext';
 import { isCartPriceStale } from '@/stores/priceChecker';
 import { getStoreAdapter, openNativeStoreCart } from '@/stores/registry';
-import { CART_EMOJI_OPTIONS, type CartExportPayload, type CartItem } from '@/types/cart';
+import { CART_EMOJI_OPTIONS, type CartItem } from '@/types/cart';
 import { colors, radius } from '@/theme/colors';
+import { buildSharedCartMessage } from '@/utils/cartShareCodec';
 import {
   formatCompactTRY,
   formatCurrencyTRY,
@@ -99,9 +101,10 @@ export default function CartDetailScreen() {
 
   const handleOpenMenu = () => {
     Alert.alert(cart.name, 'Sepet işlemleri', [
+      { text: 'Sepeti Paylaş', onPress: () => void handleShareCart() },
+      { text: 'Paylaşım Kodunu Kopyala', onPress: () => void handleCopyShareCode() },
       { text: 'Ad & Simge Düzenle', onPress: handleRenameOpen },
       { text: 'Sepeti Çoğalt', onPress: () => void handleDuplicate() },
-      { text: 'JSON Paylaş', onPress: () => void handleExportSingleCart() },
       { text: 'Sepeti Sil', style: 'destructive', onPress: handleDeleteCart },
       { text: 'Vazgeç', style: 'cancel' },
     ]);
@@ -117,16 +120,29 @@ export default function CartDetailScreen() {
     }
   };
 
-  const handleExportSingleCart = async () => {
-    const payload: CartExportPayload = {
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      carts: [cart],
-    };
-    await Clipboard.setStringAsync(JSON.stringify(payload, null, 2));
+  const handleShareCart = async () => {
+    if (cart.items.length === 0) {
+      Alert.alert('Sepet Boş', 'Paylaşmak için önce sepete en az bir ürün ekleyin.');
+      return;
+    }
+    try {
+      const message = buildSharedCartMessage(cart, adapter.meta.displayName);
+      await Share.share({ message });
+    } catch {
+      // Ignore share cancellation or platform share errors
+    }
+  };
+
+  const handleCopyShareCode = async () => {
+    if (cart.items.length === 0) {
+      Alert.alert('Sepet Boş', 'Paylaşmak için önce sepete en az bir ürün ekleyin.');
+      return;
+    }
+    const message = buildSharedCartMessage(cart, adapter.meta.displayName);
+    await Clipboard.setStringAsync(message);
     Alert.alert(
-      'Sepet Kopyalandı',
-      `"${cart.name}" sepeti JSON olarak panoya kopyalandı. Ayarlar > Yedekten Geri Yükle ile istediğiniz zaman geri aktarabilirsiniz.`
+      'Paylaşım Kodu Kopyalandı',
+      `"${cart.name}" sepetinin paylaşım mesajı panoya kopyalandı. WhatsApp/SMS ile paylaşabilir veya Ayarlar > Yedekten Geri Yükle bölümünden içe aktarabilirsiniz.`
     );
   };
 
@@ -323,9 +339,24 @@ export default function CartDetailScreen() {
         options={{
           title: `${cart.emoji ?? '🛒'} ${cart.name}`,
           headerRight: () => (
-            <Pressable onPress={handleOpenMenu} hitSlop={10} style={styles.menuBtn}>
-              <Ionicons name="ellipsis-horizontal" size={22} color={colors.text} />
-            </Pressable>
+            <View style={styles.headerRightRow}>
+              <Pressable
+                onPress={() => void handleShareCart()}
+                hitSlop={10}
+                style={styles.menuBtn}
+                accessibilityLabel="Sepeti Paylaş"
+              >
+                <Ionicons name="share-outline" size={21} color={colors.text} />
+              </Pressable>
+              <Pressable
+                onPress={handleOpenMenu}
+                hitSlop={10}
+                style={styles.menuBtn}
+                accessibilityLabel="Sepet İşlemleri"
+              >
+                <Ionicons name="ellipsis-horizontal" size={22} color={colors.text} />
+              </Pressable>
+            </View>
           ),
         }}
       />
@@ -517,6 +548,11 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.background,
+  },
+  headerRightRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   menuBtn: {
     padding: 4,

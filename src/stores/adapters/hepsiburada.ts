@@ -61,19 +61,41 @@ export const hepsiburadaAdapter: StoreAdapter = {
         return;
       }
 
-      var headerText = __norm((document.querySelector('header, nav') && document.querySelector('header, nav').innerText) || '');
+      var headerEl = document.querySelector('header, nav');
+      var headerText = __norm((headerEl && headerEl.innerText) || '');
       var hasAccountSignal =
         /hesabım|siparişlerim|çıkış/.test(headerText) ||
-        !!document.querySelector('a[href*="/hesabim"], a[href*="/siparislerim"]');
-      var hasLoginPrompt = /giriş yap/.test(headerText) && !hasAccountSignal;
+        !!document.querySelector(
+          'a[href*="/hesabim"], a[href*="/siparislerim"], [data-test-id="account"], [class*="myAccount"]'
+        );
+      var hasHeaderLoginLink =
+        !!(headerEl && headerEl.querySelector('a[href*="giris.hepsiburada.com"], a[href*="/uyegiris"]'));
+      var hasLoginPrompt =
+        (!hasAccountSignal && (/giriş yap|üye girişi/.test(headerText) || hasHeaderLoginLink));
+
       var onCartPage = /\\/sepetim/.test(lowerUrl);
-      var bodyNorm = onCartPage ? __norm((document.body && document.body.innerText) || '') : '';
-      var hasCartSignal =
-        onCartPage &&
-        (document.querySelectorAll('[class*="basket_item"], [data-test-id*="cart-item"], a[href*="-p-"], a[href*="-pm-"]').length > 0 ||
+      var hasCartSignal = false;
+      if (onCartPage) {
+        var bodyNorm = __norm((document.body && document.body.innerText) || '');
+        var hasCartItems =
+          document.querySelectorAll(
+            '[class*="basket_item"], [data-test-id*="cart-item"], a[href*="-p-"], a[href*="-pm-"]'
+          ).length > 0;
+        var hasCartCopy =
           bodyNorm.indexOf('sepetin şu an boş') >= 0 ||
+          bodyNorm.indexOf('sepetinde ürün bulunmamaktadır') >= 0 ||
           bodyNorm.indexOf('sepetinizde ürün bulunmamaktadır') >= 0 ||
-          bodyNorm.indexOf('sepetin boş') >= 0);
+          bodyNorm.indexOf('sepetinde ürün bulunmuyor') >= 0 ||
+          bodyNorm.indexOf('sepetin boş') >= 0 ||
+          bodyNorm.indexOf('alışverişe başla') >= 0 ||
+          bodyNorm.indexOf('alışverişi tamamla') >= 0 ||
+          bodyNorm.indexOf('sepeti onayla') >= 0;
+        var cartHydrated = hasCartItems || hasCartCopy;
+        if (!cartHydrated && !hasAccountSignal && !hasLoginPrompt) {
+          return; // Still hydrating Hepsiburada checkout SPA; watchdog will retry cleanly
+        }
+        hasCartSignal = cartHydrated;
+      }
       var loggedIn = !hasLoginPrompt && (hasAccountSignal || hasCartSignal);
       __post({ type: 'auth_status', loggedIn: loggedIn, url: url });
       `
@@ -132,8 +154,13 @@ export const hepsiburadaAdapter: StoreAdapter = {
         if (!title || title.length < 2) return;
 
         var imgEl = row.querySelector('img');
-        var imageUrl = imgEl ? (imgEl.currentSrc || imgEl.getAttribute('src') || imgEl.getAttribute('data-src')) : null;
-        if (imageUrl && imageUrl.indexOf('data:') === 0) imageUrl = null;
+        var rawImgCandidate = imgEl
+          ? (imgEl.currentSrc ||
+              imgEl.getAttribute('src') ||
+              imgEl.getAttribute('data-src') ||
+              (imgEl.getAttribute('srcset') ? imgEl.getAttribute('srcset').split(',')[0].trim().split(/\s+/)[0] : null))
+          : null;
+        var imageUrl = __extractImageUrl(rawImgCandidate);
 
         var priceEl = row.querySelector('[class*="price_"], [data-test-id*="price"], [class*="product_price"]');
         var priceText = priceEl ? (priceEl.innerText || '').replace(/\\s+/g, ' ').trim() : null;
@@ -213,8 +240,13 @@ export const hepsiburadaAdapter: StoreAdapter = {
             var rawHref = it.productPageUrl || it.productUrl || it.url || (sku ? ('https://www.hepsiburada.com/urun-p-' + sku) : '');
             if (!rawHref) return;
             var fullUrl = __absUrl(rawHref);
-            var imgRaw = it.productImageUrl || it.imageUrl || (Array.isArray(it.images) ? it.images[0] : null);
-            var img = imgRaw ? __extractImageUrl(String(imgRaw).replace('{size}', '500')) : null;
+            var imgRaw =
+              it.productImageUrl ||
+              it.imageUrl ||
+              it.image ||
+              (it.product && (it.product.productImageUrl || it.product.imageUrl || it.product.image || it.product.images)) ||
+              (Array.isArray(it.images) ? it.images : null);
+            var img = __extractImageUrl(imgRaw);
             var rawPrice =
               (it.price && typeof it.price.amount === 'number' ? it.price.amount : null) ||
               (typeof it.price === 'number' ? it.price : null) ||
@@ -301,8 +333,18 @@ export const hepsiburadaAdapter: StoreAdapter = {
         title = title.replace(/\\s*[-|]\\s*Hepsiburada.*$/i, '').replace(/\\s+/g, ' ').trim();
       }
       if (!imageUrl) {
-        var ogImg = document.querySelector('meta[property="og:image"]');
-        imageUrl = (ogImg && ogImg.content) || null;
+        var ogImg = document.querySelector('meta[property="og:image"], meta[name="twitter:image"]');
+        imageUrl = __extractImageUrl(ogImg && ogImg.content);
+      }
+      if (!imageUrl) {
+        var galleryImg = document.querySelector(
+          'img[src*="productimages.hepsiburada.net"], picture img, [class*="product-image"] img, [data-test-id*="image"] img'
+        );
+        if (galleryImg) {
+          imageUrl = __extractImageUrl(
+            galleryImg.currentSrc || galleryImg.getAttribute('src') || galleryImg.getAttribute('data-src')
+          );
+        }
       }
       if (!priceValue) {
         var priceEl = document.querySelector('[data-test-id="price-current-price"], [data-test-id="default-price"], [itemprop="price"]');
@@ -581,10 +623,32 @@ export const hepsiburadaAdapter: StoreAdapter = {
             return;
           }
 
+          var pageImg = null;
+          var ogImgEl = document.querySelector('meta[property="og:image"], meta[name="twitter:image"]');
+          pageImg = __extractImageUrl(ogImgEl && ogImgEl.content);
+          if (!pageImg) {
+            var galImg = document.querySelector(
+              'img[src*="productimages.hepsiburada.net"], picture img, [class*="product-image"] img'
+            );
+            if (galImg) {
+              pageImg = __extractImageUrl(
+                galImg.currentSrc || galImg.getAttribute('src') || galImg.getAttribute('data-src')
+              );
+            }
+          }
+          var pagePriceEl = document.querySelector('[data-test-id="price-current-price"], [data-test-id="default-price"], [itemprop="price"]');
+          var pagePriceText = pagePriceEl ? (pagePriceEl.innerText || pagePriceEl.getAttribute('content') || '').trim() : null;
+          var pagePriceVal = __parsePrice(pagePriceText);
+
           __post({
             type: 'add_to_cart_result',
             success: true,
-            message: 'Sepete eklendi'
+            message: 'Sepete eklendi',
+            enrichedItem: (pageImg || pagePriceVal) ? {
+              imageUrl: pageImg || undefined,
+              priceValue: pagePriceVal || undefined,
+              priceText: pagePriceVal ? (pagePriceText || (pagePriceVal.toFixed(2).replace('.', ',') + ' TL')) : undefined
+            } : undefined
           });
         }, 900);
       }, 350);
@@ -651,7 +715,7 @@ export const hepsiburadaAdapter: StoreAdapter = {
       })
         .then(function (resp) {
           if (resp.status === 401) {
-            __post({ type: 'auth_status', loggedIn: false, url: window.location.href });
+            __post({ type: 'fast_add_fallback', reason: 'hb_put_401' });
             return null;
           }
           if (!resp.ok) throw new Error('hb_put_' + resp.status);

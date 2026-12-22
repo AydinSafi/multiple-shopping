@@ -300,7 +300,8 @@ describe('store adapters injected JS scripts', () => {
       const mockDocument = {
         title: adapter.meta.displayName,
         body: { innerText: 'Anasayfa' },
-        querySelector: (sel: string) => (sel.includes('header') ? { innerText: '' } : null),
+        querySelector: (sel: string) =>
+          sel.includes('header') ? { innerText: '', querySelector: () => null } : null,
         querySelectorAll: () => [],
       };
       new Function('window', 'document', script)(mockWindow, mockDocument);
@@ -310,5 +311,65 @@ describe('store adapters injected JS scripts', () => {
         loggedIn: false,
       });
     }
+  });
+
+  it('uses OpenID sign-in parameters for Amazon TR loginUrl and recognizes MFA/CVF auth URLs', () => {
+    expect(amazonAdapter.meta.loginUrl).toContain('/ap/signin?');
+    expect(amazonAdapter.meta.loginUrl).toContain('openid.assoc_handle=trflex');
+    expect(amazonAdapter.meta.loginUrl).toContain('openid.mode=checkid_setup');
+    expect(amazonAdapter.isLoginOrAuthUrl(amazonAdapter.meta.loginUrl)).toBe(true);
+    expect(amazonAdapter.isLoginOrAuthUrl('https://www.amazon.com.tr/ap/mfa?arb=123')).toBe(true);
+    expect(amazonAdapter.isLoginOrAuthUrl('https://www.amazon.com.tr/ap/cvf/request')).toBe(true);
+  });
+
+  it('waits for Hepsiburada checkout SPA hydration instead of falsely emitting loggedIn: false', () => {
+    const script = hepsiburadaAdapter.buildCheckAuthScript();
+    const posted: unknown[] = [];
+    const mockWindow = {
+      location: {
+        href: 'https://checkout.hepsiburada.com/sepetim',
+        origin: 'https://checkout.hepsiburada.com',
+      },
+      ReactNativeWebView: {
+        postMessage(msg: string) {
+          posted.push(JSON.parse(msg));
+        },
+      },
+      getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: '1' }),
+    };
+
+    // Unhydrated SPA (empty body, minimal checkout header): should NOT post loggedIn: false
+    const unhydratedDoc = {
+      title: 'Sepetim',
+      body: { innerText: '' },
+      querySelector: (sel: string) =>
+        sel.includes('header') ? { innerText: 'Sepetim', querySelector: () => null } : null,
+      querySelectorAll: () => [],
+    };
+    new Function('window', 'document', script)(mockWindow, unhydratedDoc);
+    expect(posted).toHaveLength(0);
+
+    // Hydrated checkout SPA with "Alışverişi Tamamla" and no login prompt: should post loggedIn: true
+    const hydratedDoc = {
+      title: 'Sepetim',
+      body: { innerText: 'Sepetim (2 ürün) Alışverişi Tamamla' },
+      querySelector: (sel: string) =>
+        sel.includes('header') ? { innerText: 'Sepetim', querySelector: () => null } : null,
+      querySelectorAll: () => [],
+    };
+    new Function('window', 'document', script)(mockWindow, hydratedDoc);
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).toMatchObject({ type: 'auth_status', loggedIn: true });
+  });
+
+  it('falls back to DOM instead of forcing login when Hepsiburada fast-add API returns 401', () => {
+    const fastScript = hepsiburadaAdapter.buildFastAddToCartScript!({
+      ...sampleItem,
+      store: 'hepsiburada',
+      productId: 'HBCV00001234',
+      listingId: 'listing-1',
+    });
+    expect(fastScript).toContain("fast_add_fallback', reason: 'hb_put_401'");
+    expect(fastScript).not.toContain("type: 'auth_status', loggedIn: false");
   });
 });

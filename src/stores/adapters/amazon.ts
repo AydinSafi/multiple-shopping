@@ -20,7 +20,8 @@ export const amazonAdapter: StoreAdapter = {
     brandColor: colors.amazon,
     brandBg: colors.amazonSoft,
     homeUrl: 'https://www.amazon.com.tr',
-    loginUrl: 'https://www.amazon.com.tr/ap/signin',
+    loginUrl:
+      'https://www.amazon.com.tr/ap/signin?openid.pape.max_auth_age=0&openid.return_to=https%3A%2F%2Fwww.amazon.com.tr%2F&openid.identity=http%3A%2F%2Fspecs.openid.net%2Fauth%2F2.0%2Fidentifier_select&openid.assoc_handle=trflex&openid.mode=checkid_setup&openid.claimed_id=http%3A%2F%2Fspecs.openid.net%2Fauth%2F2.0%2Fidentifier_select&openid.ns=http%3A%2F%2Fspecs.openid.net%2Fauth%2F2.0',
     cartUrl: 'https://www.amazon.com.tr/gp/cart/view.html',
     appDeepLinkUrl: 'https://www.amazon.com.tr/gp/cart/view.html',
     appSchemeUrl: 'com.amazon.mobile.shopping://www.amazon.com.tr/gp/cart/view.html',
@@ -39,7 +40,7 @@ export const amazonAdapter: StoreAdapter = {
   },
 
   isLoginOrAuthUrl(url: string): boolean {
-    return /\/ap\/signin/i.test(url);
+    return /\/ap\/(?:signin|mfa|cvf)/i.test(url);
   },
 
   buildCheckAuthScript(): string {
@@ -52,7 +53,7 @@ export const amazonAdapter: StoreAdapter = {
         return;
       }
       var lowerUrl = url.toLowerCase();
-      var onAuthPage = /\\/ap\\/signin/.test(lowerUrl);
+      var onAuthPage = /\\/ap\\/(signin|mfa|cvf)/.test(lowerUrl);
       var pwdInputs = Array.from(document.querySelectorAll('input[type="password"]'));
       var hasVisiblePasswordInput = pwdInputs.some(function (el) { return __isVisible(el); });
       if (onAuthPage || hasVisiblePasswordInput) {

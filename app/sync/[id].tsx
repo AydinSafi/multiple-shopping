@@ -85,7 +85,7 @@ function getStatusIcon(status: SyncItemStatus): {
 export default function SyncCartScreen() {
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { carts, settings, markCartSynced } = useCarts();
+  const { carts, settings, markCartSynced, backfillItemMetadata } = useCarts();
 
   const cart = useMemo(() => carts.find((c) => c.id === id) ?? null, [carts, id]);
   const [state, dispatch] = useReducer(syncReducer, undefined, createInitialSyncState);
@@ -445,6 +445,12 @@ export default function SyncCartScreen() {
         appendLog(
           `MSG add_to_cart ok=${msg.success} allQty=${Boolean(msg.addedAllQuantity)} variant=${Boolean(msg.needsVariantSelection)} challenge=${Boolean(msg.challengeDetected)}${msg.message ? ` msg=${msg.message}` : ''}`
         );
+        if (msg.success && msg.enrichedItem && cart) {
+          const activeItem = stateRef.current.items[stateRef.current.currentItemIndex];
+          if (activeItem && (!activeItem.imageUrl || !activeItem.priceValue)) {
+            void backfillItemMetadata(cart.id, activeItem.id, msg.enrichedItem);
+          }
+        }
         dispatch({
           type: 'ADD_ITEM_RESULT',
           success: msg.success,

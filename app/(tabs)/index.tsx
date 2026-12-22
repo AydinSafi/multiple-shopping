@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { AddLinkModal } from '@/components/AddLinkModal';
 import { CreateCartModal } from '@/components/CreateCartModal';
+import { SharedCartImportModal } from '@/components/SharedCartImportModal';
 import { StoreBadge } from '@/components/StoreBadge';
 import { StoreIcon } from '@/components/StoreIcon';
 import { useCarts } from '@/context/CartsContext';
@@ -44,6 +45,8 @@ export default function CartsHomeScreen() {
     refreshCartPrices,
     pendingSharedUrl,
     setPendingSharedUrl,
+    pendingSharedCart,
+    setPendingSharedCart,
   } = useCarts();
   const [filter, setFilter] = useState<FilterValue>('all');
   const [showCreate, setShowCreate] = useState(false);
@@ -371,6 +374,12 @@ export default function CartsHomeScreen() {
           setShowAddLink(false);
           setSharedUrlForModal(null);
         }}
+      />
+
+      <SharedCartImportModal
+        visible={Boolean(pendingSharedCart)}
+        sharedCart={pendingSharedCart}
+        onClose={() => setPendingSharedCart(null)}
       />
     </View>
   );

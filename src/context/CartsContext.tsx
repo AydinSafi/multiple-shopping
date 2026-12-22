@@ -17,6 +17,7 @@ import {
   type SavedCart,
   type StoreId,
 } from '../types/cart';
+import type { DecodedSharedCart } from '../utils/cartShareCodec';
 
 interface CartsContextValue {
   carts: SavedCart[];
@@ -48,6 +49,11 @@ interface CartsContextValue {
     itemId: string
   ) => Promise<SavedCart | null>;
   markCartSynced: (cartId: string) => Promise<SavedCart | null>;
+  backfillItemMetadata: (
+    cartId: string,
+    itemId: string,
+    metadata: { imageUrl?: string; priceValue?: number; priceText?: string }
+  ) => Promise<void>;
   refreshCartPrices: (
     cartId: string,
     options?: { force?: boolean }
@@ -56,8 +62,11 @@ interface CartsContextValue {
   updateSettings: (partial: Partial<AppSettings>) => Promise<AppSettings>;
   exportBackupJson: () => Promise<string>;
   importBackupJson: (raw: string) => Promise<{ importedCount: number }>;
+  importSharedCart: (decoded: DecodedSharedCart, customName?: string) => Promise<SavedCart>;
   pendingSharedUrl: string | null;
   setPendingSharedUrl: (url: string | null) => void;
+  pendingSharedCart: DecodedSharedCart | null;
+  setPendingSharedCart: (cart: DecodedSharedCart | null) => void;
 }
 
 const CartsContext = createContext<CartsContextValue | null>(null);
@@ -69,6 +78,7 @@ export function CartsProvider({ children }: { children: React.ReactNode }) {
   const [settings, setSettings] = useState<AppSettings>({ ...DEFAULT_APP_SETTINGS });
   const [loading, setLoading] = useState(true);
   const [pendingSharedUrl, setPendingSharedUrl] = useState<string | null>(null);
+  const [pendingSharedCart, setPendingSharedCart] = useState<DecodedSharedCart | null>(null);
   const [refreshingCartIds, setRefreshingCartIds] = useState<Record<string, boolean>>({});
   const inFlightPriceRefreshRef = useRef<Set<string>>(new Set());
 
@@ -244,6 +254,31 @@ export function CartsProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  const backfillItemMetadata = useCallback(
+    async (
+      cartId: string,
+      itemId: string,
+      metadata: { imageUrl?: string; priceValue?: number; priceText?: string }
+    ) => {
+      if (!metadata.imageUrl && !metadata.priceValue) return;
+      const checkedAt = new Date().toISOString();
+      await defaultRepository.applyCartPriceUpdates(
+        cartId,
+        {
+          [itemId]: {
+            imageUrl: metadata.imageUrl ?? null,
+            priceValue: metadata.priceValue ?? null,
+            priceText: metadata.priceText ?? null,
+            checkedAt,
+          },
+        },
+        checkedAt
+      );
+      setCarts(await defaultRepository.listCarts());
+    },
+    []
+  );
+
   const updateSettings = useCallback(async (partial: Partial<AppSettings>) => {
     const next = await defaultRepository.updateSettings(partial);
     setSettings(next);
@@ -257,6 +292,18 @@ export function CartsProvider({ children }: { children: React.ReactNode }) {
     setCarts(await defaultRepository.listCarts());
     return result;
   }, []);
+
+  const importSharedCart = useCallback(
+    async (decoded: DecodedSharedCart, customName?: string) => {
+      return createCart({
+        name: customName?.trim() || decoded.name,
+        store: decoded.store,
+        emoji: decoded.emoji,
+        items: decoded.items,
+      });
+    },
+    [createCart]
+  );
 
   const value = useMemo<CartsContextValue>(
     () => ({
@@ -276,13 +323,17 @@ export function CartsProvider({ children }: { children: React.ReactNode }) {
       removeItem,
       toggleItemAllowDifferentMerchant,
       markCartSynced,
+      backfillItemMetadata,
       refreshCartPrices,
       refreshingCartIds,
       updateSettings,
       exportBackupJson,
       importBackupJson,
+      importSharedCart,
       pendingSharedUrl,
       setPendingSharedUrl,
+      pendingSharedCart,
+      setPendingSharedCart,
     }),
     [
       carts,
@@ -301,12 +352,15 @@ export function CartsProvider({ children }: { children: React.ReactNode }) {
       removeItem,
       toggleItemAllowDifferentMerchant,
       markCartSynced,
+      backfillItemMetadata,
       refreshCartPrices,
       refreshingCartIds,
       updateSettings,
       exportBackupJson,
       importBackupJson,
+      importSharedCart,
       pendingSharedUrl,
+      pendingSharedCart,
     ]
   );
 

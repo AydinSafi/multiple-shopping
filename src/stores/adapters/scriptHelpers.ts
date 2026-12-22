@@ -73,7 +73,8 @@ export const INJECTED_COMMON_JS = `
   function __extractImageUrl(raw) {
     if (!raw) return null;
     if (typeof raw === 'string') {
-      var trimmed = raw.trim();
+      var trimmed = raw.trim().replace(/\\{size\\}|##size##/gi, '500');
+      if (trimmed.indexOf('data:') === 0) return null;
       if (trimmed.indexOf('http://') === 0 || trimmed.indexOf('https://') === 0) return trimmed;
       if (trimmed.indexOf('//') === 0) return 'https:' + trimmed;
       return null;

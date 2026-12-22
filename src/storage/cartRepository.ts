@@ -58,6 +58,7 @@ export interface ItemPriceUpdate {
   priceValue?: number | null;
   priceText?: string | null;
   inStock?: boolean | null;
+  imageUrl?: string | null;
   currentMerchantId?: string | null;
   currentMerchantName?: string | null;
   checkedAt: string;
@@ -456,8 +457,14 @@ export class CartRepository {
             !nextCurrentMerchantId ||
             item.merchantId.trim() === nextCurrentMerchantId);
 
+        const nextImageUrl =
+          !item.imageUrl && typeof upd.imageUrl === 'string' && upd.imageUrl.trim().length > 0
+            ? upd.imageUrl.trim()
+            : item.imageUrl;
+
         return {
           ...item,
+          imageUrl: nextImageUrl,
           savedPriceValue: nextSavedPriceValue,
           savedPriceText: nextSavedPriceText,
           priceValue:
@@ -491,10 +498,17 @@ export class CartRepository {
     if (!raw) return { ...DEFAULT_APP_SETTINGS };
     try {
       const parsed = JSON.parse(raw) as Partial<AppSettings>;
+      const rawInterval = parsed.priceAlertIntervalHours;
+      const priceAlertIntervalHours =
+        rawInterval === 6 || rawInterval === 12 || rawInterval === 24
+          ? rawInterval
+          : DEFAULT_APP_SETTINGS.priceAlertIntervalHours;
       return {
         syncMode: parsed.syncMode === 'merge' ? 'merge' : 'replace',
         autoOpenStoreApp: Boolean(parsed.autoOpenStoreApp),
         allowDifferentMerchant: Boolean(parsed.allowDifferentMerchant),
+        priceDropAlertsEnabled: Boolean(parsed.priceDropAlertsEnabled),
+        priceAlertIntervalHours,
       };
     } catch {
       return { ...DEFAULT_APP_SETTINGS };

@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#18181B" />
+  <title>Sepetlerim — Paylaşılan Sepet</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f4f4f5;
+      --card: #ffffff;
+      --text: #18181b;
+      --muted: #52525b;
+      --border: #e4e4e7;
+      --primary: #18181b;
+      --primary-text: #ffffff;
+      --soft: #f4f4f5;
+      --success: #16a34a;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #09090b;
+        --card: #18181b;
+        --text: #fafafa;
+        --muted: #a1a1aa;
+        --border: #27272a;
+        --primary: #fafafa;
+        --primary-text: #18181b;
+        --soft: #27272a;
+        --success: #4ade80;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .card {
+      width: 100%;
+      max-width: 420px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 28px 22px;
+      text-align: center;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.06);
+    }
+    .badge {
+      width: 56px;
+      height: 56px;
+      margin: 0 auto 14px;
+      border-radius: 16px;
+      background: var(--soft);
+      display: grid;
+      place-items: center;
+      font-size: 28px;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 20px;
+      font-weight: 700;
+    }
+    p {
+      margin: 0 0 20px;
+      font-size: 14px;
+      line-height: 1.5;
+      color: var(--muted);
+    }
+    .btn {
+      display: block;
+      width: 100%;
+      padding: 14px 16px;
+      border-radius: 12px;
+      font-size: 15px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      border: none;
+      transition: opacity 0.15s ease;
+    }
+    .btn:active { opacity: 0.85; }
+    .btn-primary {
+      background: var(--primary);
+      color: var(--primary-text);
+      margin-bottom: 10px;
+    }
+    .btn-secondary {
+      background: var(--soft);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .status {
+      min-height: 20px;
+      margin-top: 12px;
+      font-size: 13px;
+      color: var(--success);
+      font-weight: 600;
+    }
+    .privacy {
+      margin-top: 18px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="badge" aria-hidden="true">🛒</div>
+    <h1 id="title">Paylaşılan Sepet Hazır</h1>
+    <p id="subtitle">Sepetlerim uygulaması otomatik olarak açılmaya çalışılıyor.</p>
+
+    <div id="actions">
+      <a id="openBtn" class="btn btn-primary" href="#">Sepetlerim'de Aç</a>
+      <button id="copyBtn" class="btn btn-secondary" type="button">Paylaşım Kodunu Kopyala</button>
+    </div>
+
+    <div id="status" class="status" role="status" aria-live="polite"></div>
+
+    <div class="privacy">
+      Sepet verisi hiçbir sunucuya gönderilmez; bağlantı yalnızca telefonunuzdaki Sepetlerim uygulamasına aktarılır.
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      var TOKEN_RE = /(SPT[12])(?:%3A|:)([A-Za-z0-9_-]{8,})/i;
+      var rawSource = (window.location.hash || '') + ' ' + (window.location.search || '');
+      var match = rawSource.match(TOKEN_RE);
+
+      var titleEl = document.getElementById('title');
+      var subtitleEl = document.getElementById('subtitle');
+      var actionsEl = document.getElementById('actions');
+      var openBtn = document.getElementById('openBtn');
+      var copyBtn = document.getElementById('copyBtn');
+      var statusEl = document.getElementById('status');
+
+      if (!match) {
+        titleEl.textContent = 'Sepetlerim';
+        subtitleEl.textContent =
+          'Trendyol, Hepsiburada, Amazon TR, Gratis ve Watsons için çoklu sepet yöneticisi. Paylaşılan bir sepet bağlantısı açtığınızda doğrudan uygulamaya yönlendirilirsiniz.';
+        actionsEl.classList.add('hidden');
+        return;
+      }
+
+      var token = match[1].toUpperCase() + ':' + match[2];
+      var deepLink = 'multipleshopping://import?c=' + encodeURIComponent(token);
+      var isAndroid = /android/i.test(navigator.userAgent || '');
+      var androidIntent =
+        'intent://import?c=' +
+        encodeURIComponent(token) +
+        '#Intent;scheme=multipleshopping;package=com.multipleshopping.app;end';
+
+      openBtn.href = isAndroid ? androidIntent : deepLink;
+
+      copyBtn.addEventListener('click', function () {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard
+            .writeText(token)
+            .then(function () {
+              statusEl.textContent = 'Kod kopyalandı! Sepetlerim > Link Ekle kısmına yapıştırabilirsiniz.';
+            })
+            .catch(function () {
+              statusEl.textContent = 'Kopyalanamadı, lütfen bağlantıyı kopyalayın.';
+            });
+        } else {
+          var ta = document.createElement('textarea');
+          ta.value = token;
+          document.body.appendChild(ta);
+          ta.select();
+          try {
+            document.execCommand('copy');
+            statusEl.textContent = 'Kod kopyalandı! Sepetlerim > Link Ekle kısmına yapıştırabilirsiniz.';
+          } catch (_) {
+            statusEl.textContent = 'Kopyalanamadı, lütfen bağlantıyı kopyalayın.';
+          }
+          document.body.removeChild(ta);
+        }
+      });
+
+      // Attempt automatic handoff to the installed app on page load
+      setTimeout(function () {
+        window.location.href = deepLink;
+      }, 150);
+    })();
+  </script>
+</body>
+</html>

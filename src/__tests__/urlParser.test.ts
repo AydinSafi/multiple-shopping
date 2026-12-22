@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { extractUrlFromText, parsePriceText, parseProductUrl } from '../stores/urlParser';
+import {
+  extractUrlFromText,
+  fetchProductMetadata,
+  parsePriceText,
+  parseProductUrl,
+} from '../stores/urlParser';
 
 describe('extractUrlFromText', () => {
   it('extracts URL from Turkish share messages', () => {
@@ -154,5 +159,23 @@ describe('parseProductUrl', () => {
 
   it('returns null for unsupported domains', () => {
     expect(parseProductUrl('https://example.com/product-p-123')).toBeNull();
+  });
+
+  it('normalizes Hepsiburada {size} and protocol-relative image URLs in fetchProductMetadata', async () => {
+    const parsed = parseProductUrl('https://www.hepsiburada.com/ornek-urun-p-HBCV00001234')!;
+    const mockFetch = (async () =>
+      ({
+        ok: true,
+        url: parsed.normalizedUrl,
+        text: async () =>
+          `<html><head>
+            <meta property="og:title" content="Örnek Ürün - Hepsiburada" />
+            <meta property="og:image" content="//productimages.hepsiburada.net/s/123/{size}/110000123.jpg" />
+          </head></html>`,
+      }) as Response) as typeof fetch;
+
+    const meta = await fetchProductMetadata(parsed, 3000, mockFetch);
+    expect(meta.title).toBe('Örnek Ürün');
+    expect(meta.imageUrl).toBe('https://productimages.hepsiburada.net/s/123/500/110000123.jpg');
   });
 });
