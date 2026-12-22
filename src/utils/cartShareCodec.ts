@@ -11,9 +11,13 @@ export const SHARED_CART_WEB_LINK_BASE = 'https://aydinsafi.github.io/multiple-s
 const MAX_SHARED_ITEMS = 100;
 const MAX_CART_NAME_LENGTH = 80;
 const MAX_ITEM_TITLE_LENGTH = 140;
-const MAX_V2_ITEM_TITLE_LENGTH = 60;
+const MAX_V2_ITEM_TITLE_LENGTH = 45;
 const MAX_ITEM_QUANTITY = 99;
 const AMAZON_ASIN_RE = /^[A-Z0-9]{10}$/i;
+const TRENDYOL_PRODUCT_ID_RE = /-p-(\d+)(?:\/|$)/i;
+const HEPSIBURADA_PRODUCT_ID_RE = /-(p|pm)-([A-Za-z0-9]+)(?:\/|$)/i;
+const COMPACT_TRENDYOL_RE = /^p:(\d{1,20})(?:\?([\s\S]*))?$/;
+const COMPACT_HEPSIBURADA_RE = /^(p|pm):([A-Za-z0-9]{1,64})(?:\?([\s\S]*))?$/i;
 
 const STORE_TO_SHORT_CODE: Record<string, string> = {
   trendyol: 'ty',
@@ -239,7 +243,17 @@ function formatTRYPriceText(amount: number): string {
   }
 }
 
-function compactItemUrl(store: StoreId, productUrl: string, productId?: string | null): string {
+function isHostOnDomain(hostname: string, domain: string): boolean {
+  const host = hostname.toLowerCase();
+  return host === domain || host.endsWith(`.${domain}`);
+}
+
+function compactItemUrl(
+  store: StoreId,
+  productUrl: string,
+  productId?: string | null,
+  merchantId?: string | null
+): string {
   if (store === 'amazon') {
     const trimmedId = productId?.trim();
     if (trimmedId && AMAZON_ASIN_RE.test(trimmedId)) {
@@ -248,6 +262,67 @@ function compactItemUrl(store: StoreId, productUrl: string, productId?: string |
     const parsedId = parseProductUrl(productUrl)?.productId;
     if (parsedId && AMAZON_ASIN_RE.test(parsedId)) {
       return parsedId.toUpperCase();
+    }
+  }
+
+  if (store === 'trendyol' || store === 'trendyolmilla') {
+    try {
+      const parsed = new URL(productUrl);
+      const expectedDomain = store === 'trendyolmilla' ? 'trendyol-milla.com' : 'trendyol.com';
+      if (isHostOnDomain(parsed.hostname, expectedDomain)) {
+        const match = parsed.pathname.match(TRENDYOL_PRODUCT_ID_RE);
+        if (match && match[1]) {
+          const compactParams = new URLSearchParams();
+          const urlMerchantId = parsed.searchParams.get('merchantId')?.trim();
+          const normalizedTupleMerchant = merchantId?.trim() || '';
+          if (urlMerchantId && urlMerchantId !== normalizedTupleMerchant) {
+            compactParams.set('m', urlMerchantId);
+          }
+          const itemNumber = parsed.searchParams.get('itemNumber')?.trim();
+          if (itemNumber) {
+            compactParams.set('i', itemNumber);
+          }
+          const boutiqueId = parsed.searchParams.get('boutiqueId')?.trim();
+          if (boutiqueId && boutiqueId !== '61') {
+            compactParams.set('b', boutiqueId);
+          }
+          const filterOverPrice = parsed.searchParams.get('filterOverPriceListings')?.trim();
+          if (filterOverPrice) {
+            compactParams.set('f', filterOverPrice);
+          }
+          const qs = compactParams.toString();
+          return qs ? `p:${match[1]}?${qs}` : `p:${match[1]}`;
+        }
+      }
+    } catch {
+      // Fall through to origin stripping / raw URL
+    }
+  }
+
+  if (store === 'hepsiburada') {
+    try {
+      const parsed = new URL(productUrl);
+      if (isHostOnDomain(parsed.hostname, 'hepsiburada.com')) {
+        const match = parsed.pathname.match(HEPSIBURADA_PRODUCT_ID_RE);
+        if (match && match[1] && match[2]) {
+          const prefix = match[1].toLowerCase();
+          const sku = match[2];
+          const compactParams = new URLSearchParams();
+          const urlMagaza = parsed.searchParams.get('magaza')?.trim();
+          const normalizedTupleMerchant = merchantId?.trim() || '';
+          if (urlMagaza && urlMagaza !== normalizedTupleMerchant) {
+            compactParams.set('m', urlMagaza);
+          }
+          const ozellik = parsed.searchParams.get('ozellik')?.trim();
+          if (ozellik) {
+            compactParams.set('o', ozellik);
+          }
+          const qs = compactParams.toString();
+          return qs ? `${prefix}:${sku}?${qs}` : `${prefix}:${sku}`;
+        }
+      }
+    } catch {
+      // Fall through to origin stripping / raw URL
     }
   }
 
@@ -262,13 +337,100 @@ function compactItemUrl(store: StoreId, productUrl: string, productId?: string |
   return productUrl;
 }
 
-function expandItemUrl(store: StoreId, rawCompactUrl: unknown): string | null {
+function expandItemUrl(
+  store: StoreId,
+  rawCompactUrl: unknown,
+  merchantId?: string | null
+): string | null {
   if (typeof rawCompactUrl !== 'string') return null;
   const trimmed = rawCompactUrl.trim();
   if (!trimmed || trimmed.length > 2048) return null;
 
   if (store === 'amazon' && AMAZON_ASIN_RE.test(trimmed)) {
     return `https://www.amazon.com.tr/dp/${trimmed.toUpperCase()}`;
+  }
+
+  if (store === 'trendyol' || store === 'trendyolmilla') {
+    const match = trimmed.match(COMPACT_TRENDYOL_RE);
+    if (match && match[1]) {
+      const canonicalOrigin = STORE_CANONICAL_ORIGINS[store];
+      const expandedParams = new URLSearchParams();
+      const rawParams = match[2] ? new URLSearchParams(match[2]) : null;
+
+      const resolvedMerchantId =
+        rawParams?.get('m')?.trim() ||
+        rawParams?.get('merchantId')?.trim() ||
+        merchantId?.trim() ||
+        '';
+      if (resolvedMerchantId) {
+        expandedParams.set('merchantId', resolvedMerchantId);
+      }
+      const itemNumber =
+        rawParams?.get('i')?.trim() || rawParams?.get('itemNumber')?.trim() || '';
+      if (itemNumber) {
+        expandedParams.set('itemNumber', itemNumber);
+      }
+      const boutiqueId =
+        rawParams?.get('b')?.trim() || rawParams?.get('boutiqueId')?.trim() || '';
+      if (boutiqueId) {
+        expandedParams.set('boutiqueId', boutiqueId);
+      }
+      const filterOverPrice =
+        rawParams?.get('f')?.trim() ||
+        rawParams?.get('filterOverPriceListings')?.trim() ||
+        '';
+      if (filterOverPrice) {
+        expandedParams.set('filterOverPriceListings', filterOverPrice);
+      }
+
+      const qs = expandedParams.toString();
+      const candidate = sanitizeHttpUrl(
+        `${canonicalOrigin}/x/x-p-${match[1]}${qs ? `?${qs}` : ''}`
+      );
+      if (!candidate) return null;
+      try {
+        if (new URL(candidate).origin !== canonicalOrigin) return null;
+      } catch {
+        return null;
+      }
+      return candidate;
+    }
+  }
+
+  if (store === 'hepsiburada') {
+    const match = trimmed.match(COMPACT_HEPSIBURADA_RE);
+    if (match && match[1] && match[2]) {
+      const canonicalOrigin = STORE_CANONICAL_ORIGINS.hepsiburada;
+      const prefix = match[1].toLowerCase();
+      const sku = match[2];
+      const expandedParams = new URLSearchParams();
+      const rawParams = match[3] ? new URLSearchParams(match[3]) : null;
+
+      const resolvedMagaza =
+        rawParams?.get('m')?.trim() ||
+        rawParams?.get('magaza')?.trim() ||
+        merchantId?.trim() ||
+        '';
+      if (resolvedMagaza) {
+        expandedParams.set('magaza', resolvedMagaza);
+      }
+      const ozellik = rawParams?.get('o')?.trim() || rawParams?.get('ozellik')?.trim() || '';
+      if (ozellik) {
+        expandedParams.set('ozellik', ozellik);
+      }
+
+      const qs = expandedParams.toString();
+      const candidate = sanitizeHttpUrl(
+        `${canonicalOrigin}/urun-${prefix}-${sku}${qs ? `?${qs}` : ''}`
+      );
+      if (!candidate) return null;
+      try {
+        if (new URL(candidate).origin !== canonicalOrigin) return null;
+      } catch {
+        return null;
+      }
+      return candidate;
+    }
   }
 
   if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
@@ -297,7 +459,8 @@ export function encodeSharedCartToken(cart: SavedCart): string {
     const productUrl = sanitizeHttpUrl(item.productUrl);
     if (!productUrl) continue;
 
-    const compactUrl = compactItemUrl(cart.store, productUrl, item.productId);
+    const merchantId = item.merchantId?.trim() || '';
+    const compactUrl = compactItemUrl(cart.store, productUrl, item.productId, merchantId);
     const title = truncateText(item.title || 'Ürün', MAX_V2_ITEM_TITLE_LENGTH);
     const qty = clampQuantity(item.quantity);
     const priceValue =
@@ -309,7 +472,6 @@ export function encodeSharedCartToken(cart: SavedCart): string {
     const variantLabel = item.variantLabel?.trim()
       ? truncateText(item.variantLabel, 60)
       : '';
-    const merchantId = item.merchantId?.trim() || '';
     const allowDiff = item.allowDifferentMerchant === true ? 1 : 0;
 
     const tuple: CompactSharedItemV2 = [
@@ -486,7 +648,12 @@ function decodeV2Payload(parsed: unknown): DecodedSharedCart | null {
     if (!Array.isArray(entry) || entry.length < 2) return null;
     const [rawUrl, rawTitle, rawQty, rawPrice, rawVariant, rawMerchantId, rawAllowDiff] = entry;
 
-    const productUrl = expandItemUrl(store, rawUrl);
+    const merchantId =
+      typeof rawMerchantId === 'string' && rawMerchantId.trim().length > 0
+        ? rawMerchantId.trim()
+        : null;
+
+    const productUrl = expandItemUrl(store, rawUrl, merchantId);
     if (!productUrl) return null;
 
     const title =
@@ -508,10 +675,7 @@ function decodeV2Payload(parsed: unknown): DecodedSharedCart | null {
         typeof rawVariant === 'string' && rawVariant.trim().length > 0
           ? truncateText(rawVariant, 60)
           : null,
-      merchantId:
-        typeof rawMerchantId === 'string' && rawMerchantId.trim().length > 0
-          ? rawMerchantId.trim()
-          : null,
+      merchantId,
       merchantName: null,
       allowDifferentMerchant: rawAllowDiff === 1 || rawAllowDiff === true ? true : undefined,
       priceValue,

@@ -91,13 +91,13 @@ describe('cartShareCodec', () => {
     expect(token).not.toContain('/');
     expect(token).not.toContain('=');
 
-    // Verify compact wire structure: short store code, stripped canonical origin, no imageUrl/merchantName
+    // Verify compact wire structure: short store code, ID-based p:<id> compaction, merchantId deduplicated, no imageUrl/merchantName
     const wire = decodeRawJson(token) as [string, string, string, unknown[][]];
     expect(wire[0]).toBe('ty');
     expect(wire[1]).toBe('Kışlık Alışveriş ğüşıöçĞÜŞİÖÇ');
     expect(wire[2]).toBe('🎁');
-    expect(wire[3][0][0]).toBe('/marka/siyah-mont-p-123456?merchantId=77');
-    expect(wire[3][1]).toEqual(['/marka/bere-p-654321', 'Yünlü Bere', 1, 250]);
+    expect(wire[3][0][0]).toBe('p:123456');
+    expect(wire[3][1]).toEqual(['p:654321', 'Yünlü Bere', 1, 250]);
 
     const decoded = decodeSharedCartInput(token);
     expect(decoded).not.toBeNull();
@@ -108,7 +108,7 @@ describe('cartShareCodec', () => {
 
     expect(decoded?.items[0]).toMatchObject({
       store: 'trendyol',
-      productUrl: 'https://www.trendyol.com/marka/siyah-mont-p-123456?merchantId=77',
+      productUrl: 'https://www.trendyol.com/x/x-p-123456?merchantId=77',
       productId: '123456',
       title: 'Su Geçirmez Şişme Mont — ğüşıöçĞÜŞİÖÇ',
       quantity: 2,
@@ -123,7 +123,7 @@ describe('cartShareCodec', () => {
 
     expect(decoded?.items[1]).toMatchObject({
       store: 'trendyol',
-      productUrl: 'https://www.trendyol.com/marka/bere-p-654321',
+      productUrl: 'https://www.trendyol.com/x/x-p-654321',
       productId: '654321',
       title: 'Yünlü Bere',
       quantity: 1,
@@ -222,26 +222,29 @@ describe('cartShareCodec', () => {
     });
   });
 
-  it('compacts canonical origins for all built-in stores and preserves non-canonical/dynamic URLs', () => {
+  it('compacts ID-based URLs for Trendyol/TrendyolMilla/Hepsiburada, canonical origins for Gratis/Watsons, and preserves dynamic URLs', () => {
     const cases: Array<{
       store: SavedCart['store'];
       code: string;
       url: string;
       expectedCompact: string;
+      expectedDecodedUrl: string;
       expectedProductId: string | null;
     }> = [
       {
         store: 'trendyolmilla',
         code: 'tm',
         url: 'https://www.trendyol-milla.com/trendyolmilla/elbise-p-987654',
-        expectedCompact: '/trendyolmilla/elbise-p-987654',
+        expectedCompact: 'p:987654',
+        expectedDecodedUrl: 'https://www.trendyol-milla.com/x/x-p-987654',
         expectedProductId: '987654',
       },
       {
         store: 'hepsiburada',
         code: 'hb',
         url: 'https://www.hepsiburada.com/kahve-makinesi-p-HBCV000012345',
-        expectedCompact: '/kahve-makinesi-p-HBCV000012345',
+        expectedCompact: 'p:HBCV000012345',
+        expectedDecodedUrl: 'https://www.hepsiburada.com/urun-p-HBCV000012345',
         expectedProductId: 'HBCV000012345',
       },
       {
@@ -249,6 +252,7 @@ describe('cartShareCodec', () => {
         code: 'gr',
         url: 'https://www.gratis.com/nemlendirici-krem-p-100234',
         expectedCompact: '/nemlendirici-krem-p-100234',
+        expectedDecodedUrl: 'https://www.gratis.com/nemlendirici-krem-p-100234',
         expectedProductId: '100234',
       },
       {
@@ -256,6 +260,7 @@ describe('cartShareCodec', () => {
         code: 'wt',
         url: 'https://www.watsons.com.tr/gunes-kremi/p/BP_554433',
         expectedCompact: '/gunes-kremi/p/BP_554433',
+        expectedDecodedUrl: 'https://www.watsons.com.tr/gunes-kremi/p/BP_554433',
         expectedProductId: '554433',
       },
       {
@@ -263,6 +268,7 @@ describe('cartShareCodec', () => {
         code: 'myshop',
         url: 'https://www.myshop.com.tr/urun-p-42',
         expectedCompact: 'https://www.myshop.com.tr/urun-p-42',
+        expectedDecodedUrl: 'https://www.myshop.com.tr/urun-p-42',
         expectedProductId: null,
       },
     ];
@@ -290,9 +296,278 @@ describe('cartShareCodec', () => {
 
       const decoded = decodeSharedCartInput(token);
       expect(decoded?.store).toBe(c.store);
-      expect(decoded?.items[0].productUrl).toBe(c.url);
+      expect(decoded?.items[0].productUrl).toBe(c.expectedDecodedUrl);
       expect(decoded?.items[0].productId).toBe(c.expectedProductId);
     }
+  });
+
+  it('compacts Trendyol & TrendyolMilla URLs with merchantId deduplication and query param round-trip', () => {
+    const tyCart = makeSampleCart({
+      store: 'trendyol',
+      name: 'Kot Pantolonlar',
+      emoji: '👖',
+      items: [
+        {
+          id: 'ty_1',
+          store: 'trendyol',
+          productUrl:
+            'https://www.trendyol.com/hlt-jeans/erkek-koyu-mavi-baggy-rahat-kesim-kot-pantolon-p-93127317?merchantId=248077&itemNumber=377579395&boutiqueId=61',
+          productId: '93127317',
+          title: 'HLT JEANS Erkek Koyu Mavi Baggy Kot Pantolon',
+          quantity: 1,
+          variantLabel: '32/32',
+          merchantId: '248077',
+          priceValue: 749.9,
+          priceText: '749,90 TL',
+          addedAt: '2026-12-20T10:00:00.000Z',
+        },
+        {
+          id: 'ty_2',
+          store: 'trendyol',
+          productUrl:
+            'https://www.trendyol.com/marka/uzun-urun-slug-p-555666?merchantId=999&boutiqueId=888&filterOverPriceListings=false',
+          productId: '555666',
+          title: 'Özel Butik Ürünü',
+          quantity: 2,
+          // No merchantId on tuple -> kept as m=999 in compact query
+          addedAt: '2026-12-20T10:01:00.000Z',
+        },
+      ],
+    });
+
+    const token = encodeSharedCartToken(tyCart);
+    const wire = decodeRawJson(token) as [string, string, string, unknown[][]];
+    expect(wire[3][0][0]).toBe('p:93127317?i=377579395');
+    expect(wire[3][1][0]).toBe('p:555666?m=999&b=888&f=false');
+
+    const decoded = decodeSharedCartInput(token);
+    expect(decoded?.items[0]).toMatchObject({
+      store: 'trendyol',
+      productUrl: 'https://www.trendyol.com/x/x-p-93127317?merchantId=248077&itemNumber=377579395',
+      productId: '93127317',
+      merchantId: '248077',
+      variantLabel: '32/32',
+    });
+    expect(decoded?.items[1]).toMatchObject({
+      store: 'trendyol',
+      productUrl:
+        'https://www.trendyol.com/x/x-p-555666?merchantId=999&boutiqueId=888&filterOverPriceListings=false',
+      productId: '555666',
+      merchantId: null,
+    });
+
+    // TrendyolMilla with merchantId deduplication + itemNumber
+    const tmCart = makeSampleCart({
+      store: 'trendyolmilla',
+      name: 'Milla',
+      emoji: '👗',
+      items: [
+        {
+          id: 'tm_1',
+          store: 'trendyolmilla',
+          productUrl:
+            'https://www.trendyol-milla.com/trendyolmilla/siyah-elbise-p-112233?merchantId=968&itemNumber=445566&boutiqueId=61',
+          productId: '112233',
+          title: 'Siyah Elbise',
+          quantity: 1,
+          merchantId: '968',
+          addedAt: '2026-12-20T10:00:00.000Z',
+        },
+      ],
+    });
+
+    const tmToken = encodeSharedCartToken(tmCart);
+    const tmWire = decodeRawJson(tmToken) as [string, string, string, unknown[][]];
+    expect(tmWire[0]).toBe('tm');
+    expect(tmWire[3][0][0]).toBe('p:112233?i=445566');
+
+    const tmDecoded = decodeSharedCartInput(tmToken);
+    expect(tmDecoded?.items[0]).toMatchObject({
+      store: 'trendyolmilla',
+      productUrl: 'https://www.trendyol-milla.com/x/x-p-112233?merchantId=968&itemNumber=445566',
+      productId: '112233',
+      merchantId: '968',
+    });
+  });
+
+  it('compacts Hepsiburada p:<SKU> and pm:<SKU> URLs with magaza deduplication and ozellik round-trip', () => {
+    const hbCart = makeSampleCart({
+      store: 'hepsiburada',
+      name: 'HB Sepet',
+      emoji: '🟠',
+      items: [
+        {
+          id: 'hb_1',
+          store: 'hepsiburada',
+          productUrl:
+            'https://www.hepsiburada.com/philips-espresso-makinesi-p-HBCV000012345?magaza=Hepsiburada&ozellik=Siyah',
+          productId: 'HBCV000012345',
+          title: 'Philips Espresso Makinesi',
+          quantity: 1,
+          merchantId: 'Hepsiburada',
+          priceValue: 12999,
+          addedAt: '2026-12-20T10:00:00.000Z',
+        },
+        {
+          id: 'hb_2',
+          store: 'hepsiburada',
+          productUrl:
+            'https://www.hepsiburada.com/cok-satan-kulaklik-pm-HB00000ABCDE?magaza=TeknoShop&ozellik=Beyaz',
+          productId: 'HB00000ABCDE',
+          title: 'Kablosuz Kulaklık',
+          quantity: 2,
+          // No merchantId on tuple -> preserved via m=TeknoShop
+          addedAt: '2026-12-20T10:01:00.000Z',
+        },
+      ],
+    });
+
+    const token = encodeSharedCartToken(hbCart);
+    const wire = decodeRawJson(token) as [string, string, string, unknown[][]];
+    expect(wire[0]).toBe('hb');
+    expect(wire[3][0][0]).toBe('p:HBCV000012345?o=Siyah');
+    expect(wire[3][1][0]).toBe('pm:HB00000ABCDE?m=TeknoShop&o=Beyaz');
+
+    const decoded = decodeSharedCartInput(token);
+    expect(decoded?.items[0]).toMatchObject({
+      store: 'hepsiburada',
+      productUrl:
+        'https://www.hepsiburada.com/urun-p-HBCV000012345?magaza=Hepsiburada&ozellik=Siyah',
+      productId: 'HBCV000012345',
+      merchantId: 'Hepsiburada',
+    });
+    expect(decoded?.items[1]).toMatchObject({
+      store: 'hepsiburada',
+      productUrl:
+        'https://www.hepsiburada.com/urun-pm-HB00000ABCDE?magaza=TeknoShop&ozellik=Beyaz',
+      productId: 'HB00000ABCDE',
+      merchantId: null,
+    });
+  });
+
+  it('dramatically shortens a realistic 2-item Trendyol cart compared to old /path SPT2', () => {
+    const realTrendyolCart: SavedCart = {
+      id: 'cart_real',
+      name: 'Kıyafet Sepetim',
+      store: 'trendyol',
+      emoji: '👕',
+      createdAt: '2026-12-20T10:00:00.000Z',
+      updatedAt: '2026-12-20T10:00:00.000Z',
+      items: [
+        {
+          id: 'real_1',
+          store: 'trendyol',
+          productUrl:
+            'https://www.trendyol.com/hlt-jeans/erkek-koyu-mavi-baggy-rahat-kesim-bol-paca-kot-pantolon-p-93127317?merchantId=248077&itemNumber=377579395&boutiqueId=61',
+          productId: '93127317',
+          title: 'HLT JEANS Erkek Koyu Mavi Baggy Rahat Kesim Bol Paça Kot Pantolon',
+          quantity: 1,
+          variantLabel: '32/32',
+          merchantId: '248077',
+          priceValue: 749.9,
+          priceText: '749,90 TL',
+          addedAt: '2026-12-20T10:00:00.000Z',
+        },
+        {
+          id: 'real_2',
+          store: 'trendyol',
+          productUrl:
+            'https://www.trendyol.com/mavi/siyah-oversize-bisiklet-yaka-pamuklu-erkek-tisort-p-81425903?merchantId=63&itemNumber=912837465&boutiqueId=61',
+          productId: '81425903',
+          title: 'Mavi Siyah Oversize Bisiklet Yaka Pamuklu Erkek Tişört',
+          quantity: 2,
+          variantLabel: 'L',
+          merchantId: '63',
+          priceValue: 499.99,
+          priceText: '499,99 TL',
+          addedAt: '2026-12-20T10:01:00.000Z',
+        },
+      ],
+    };
+
+    const oldPathSpt2Token = encodeRawPayload([
+      'ty',
+      'Kıyafet Sepetim',
+      '👕',
+      [
+        [
+          '/hlt-jeans/erkek-koyu-mavi-baggy-rahat-kesim-bol-paca-kot-pantolon-p-93127317?merchantId=248077&itemNumber=377579395&boutiqueId=61',
+          'HLT JEANS Erkek Koyu Mavi Baggy Rahat Kesim Bol Paça Kot Pa…',
+          1,
+          749.9,
+          '32/32',
+          '248077',
+        ],
+        [
+          '/mavi/siyah-oversize-bisiklet-yaka-pamuklu-erkek-tisort-p-81425903?merchantId=63&itemNumber=912837465&boutiqueId=61',
+          'Mavi Siyah Oversize Bisiklet Yaka Pamuklu Erkek Tişört',
+          2,
+          499.99,
+          'L',
+          '63',
+        ],
+      ],
+    ]);
+
+    const newSpt2Token = encodeSharedCartToken(realTrendyolCart);
+    const oldWebLink = `${SHARED_CART_WEB_LINK_BASE}${oldPathSpt2Token}`;
+    const newWebLink = buildSharedCartWebLink(realTrendyolCart);
+
+    // Expect at least 40% shorter token than old /path SPT2
+    expect(newSpt2Token.length).toBeLessThan(oldPathSpt2Token.length * 0.6);
+    expect(newWebLink.length).toBeLessThan(oldWebLink.length);
+
+    // Both old /path SPT2 and new ID-compacted SPT2 decode cleanly
+    const decodedOld = decodeSharedCartInput(oldPathSpt2Token);
+    expect(decodedOld?.items).toHaveLength(2);
+    expect(decodedOld?.items[0].productUrl).toBe(realTrendyolCart.items[0].productUrl);
+
+    const decodedNew = decodeSharedCartInput(newSpt2Token);
+    expect(decodedNew?.items).toHaveLength(2);
+    expect(decodedNew?.items[0]).toMatchObject({
+      productUrl: 'https://www.trendyol.com/x/x-p-93127317?merchantId=248077&itemNumber=377579395',
+      productId: '93127317',
+      merchantId: '248077',
+    });
+    expect(decodedNew?.items[1]).toMatchObject({
+      productUrl: 'https://www.trendyol.com/x/x-p-81425903?merchantId=63&itemNumber=912837465',
+      productId: '81425903',
+      merchantId: '63',
+      quantity: 2,
+    });
+  });
+
+  it('keeps full backward compatibility for earlier SPT2 /path tokens across stores', () => {
+    const legacyPathToken = encodeRawPayload([
+      'ty',
+      'Eski SPT2',
+      '🛒',
+      [
+        ['/marka/siyah-mont-p-123456?merchantId=77', 'Klasik Mont', 2, 1499.9, 'L', '77'],
+      ],
+    ]);
+
+    const decoded = decodeSharedCartInput(legacyPathToken);
+    expect(decoded).not.toBeNull();
+    expect(decoded?.items[0]).toMatchObject({
+      store: 'trendyol',
+      productUrl: 'https://www.trendyol.com/marka/siyah-mont-p-123456?merchantId=77',
+      productId: '123456',
+      merchantId: '77',
+    });
+
+    const legacyHbPathToken = encodeRawPayload([
+      'hb',
+      'Eski HB SPT2',
+      '',
+      [['/kahve-makinesi-p-HBCV000012345?magaza=Hepsiburada', 'Kahve Makinesi']],
+    ]);
+    const decodedHb = decodeSharedCartInput(legacyHbPathToken);
+    expect(decodedHb?.items[0]).toMatchObject({
+      store: 'hepsiburada',
+      productUrl: 'https://www.hepsiburada.com/kahve-makinesi-p-HBCV000012345?magaza=Hepsiburada',
+      productId: 'HBCV000012345',
+    });
   });
 
   it('extracts and decodes SPT2 tokens from full WhatsApp messages, clickable https web links, and deep links', () => {
@@ -386,7 +661,7 @@ describe('cartShareCodec', () => {
     expect(message).toContain('https://aydinsafi.github.io/multiple-shopping/#SPT2:');
   });
 
-  it('truncates overly long titles cleanly to max 60 chars in SPT2 encode', () => {
+  it('truncates overly long titles cleanly to max 45 chars in SPT2 encode while keeping up to 80 in share message', () => {
     const longTitle = 'A'.repeat(220);
     const cart = makeSampleCart({
       items: [
@@ -402,8 +677,11 @@ describe('cartShareCodec', () => {
       ],
     });
     const decoded = decodeSharedCartInput(encodeSharedCartToken(cart));
-    expect(decoded?.items[0].title.length).toBeLessThanOrEqual(60);
+    expect(decoded?.items[0].title.length).toBeLessThanOrEqual(45);
     expect(decoded?.items[0].title.endsWith('…')).toBe(true);
+
+    const msg = buildSharedCartMessage(cart);
+    expect(msg).toContain(`• ${'A'.repeat(79)}…`);
   });
 
   it('rejects corrupted tokens, malformed base64, and invalid V1/V2 structures', () => {
@@ -477,6 +755,25 @@ describe('cartShareCodec', () => {
       SHARED_CART_TOKEN_PREFIX
     );
     expect(decodeSharedCartInput(invalidStoreV2)).toBeNull();
+
+    // Reject invalid/injected compact IDs and unsupported store compact prefixes
+    const badCompactTy = encodeRawPayload(
+      ['ty', 'BadId', '', [['p:123/../../evil', 'Bad']]],
+      SHARED_CART_TOKEN_PREFIX
+    );
+    expect(decodeSharedCartInput(badCompactTy)).toBeNull();
+
+    const badCompactHb = encodeRawPayload(
+      ['hb', 'BadSku', '', [['p:../evil', 'Bad']]],
+      SHARED_CART_TOKEN_PREFIX
+    );
+    expect(decodeSharedCartInput(badCompactHb)).toBeNull();
+
+    const unsupportedCompactGr = encodeRawPayload(
+      ['gr', 'BadGratis', '', [['p:100234', 'Bad']]],
+      SHARED_CART_TOKEN_PREFIX
+    );
+    expect(decodeSharedCartInput(unsupportedCompactGr)).toBeNull();
   });
 
   it('clamps quantity to 1..99 and caps item count at 100 for both V1 and V2', () => {
